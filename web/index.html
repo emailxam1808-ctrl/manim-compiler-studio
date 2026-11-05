@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="vi" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Manim Strict Compiler Studio — Mathematical Animation Compiler & IDE</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Navigation & Compiler Bar -->
+    <header class="topbar">
+      <div class="brand-group">
+        <div class="brand-logo" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <polygon points="12 2 2 7 12 12 22 7 12 2"></polygon>
+            <polyline points="2 17 12 22 22 17"></polyline>
+            <polyline points="2 12 12 17 22 12"></polyline>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title-row">
+            <h1 class="brand-title">Manim Strict Compiler</h1>
+            <span id="compilerEngineBadge" class="badge badge-cyan">Checking Engine...</span>
+            <span id="compilerModeBadge" class="badge badge-emerald">Strict 5-Phase Pipeline</span>
+          </div>
+          <p class="brand-subtitle">Biên dịch nghiêm ngặt mã Python Manim thành video hoạt hình Toán học chính xác tuyệt đối</p>
+        </div>
+      </div>
+
+      <div class="toolbar-controls">
+        <!-- Mathematical Template Selector -->
+        <div class="control-item">
+          <label for="templateSelect" class="control-label">Mẫu Toán Học</label>
+          <select id="templateSelect" class="select-input" title="Chọn bài toán mẫu chuẩn Manim Community">
+            <option value="">— Chọn mẫu Toán học —</option>
+          </select>
+        </div>
+
+        <!-- Detected Scene Selector -->
+        <div class="control-item">
+          <label for="sceneSelect" class="control-label">Target Scene</label>
+          <select id="sceneSelect" class="select-input mono" title="Lớp Scene được phát hiện từ AST">
+            <option value="">Auto-detect Scene</option>
+          </select>
+        </div>
+
+        <!-- Render Quality Group (AnimG + VarunRao style) -->
+        <div class="control-item">
+          <span class="control-label">Chất lượng (Quality)</span>
+          <div class="quality-pill-group" role="group" aria-label="Render Quality">
+            <button type="button" class="quality-btn active" data-quality="low" title="480p · 15 FPS — Lặp và kiểm thử cực nhanh">Low · 480p</button>
+            <button type="button" class="quality-btn" data-quality="medium" title="720p · 30 FPS — Cân bằng tốc độ và độ nét">Med · 720p</button>
+            <button type="button" class="quality-btn" data-quality="high" title="1080p · 60 FPS — Chuẩn xuất bản sắc nét">High · 1080p60</button>
+          </div>
+        </div>
+
+        <!-- Compiler Actions -->
+        <div class="action-buttons">
+          <button id="btnCheckAst" type="button" class="btn btn-secondary" title="Chạy Pha 1–3: Kiểm tra cú pháp AST, ngữ nghĩa & Sandbox tức thì (Ctrl+Shift+C)">
+            <span>Check AST</span>
+          </button>
+          <button id="btnAutoFix" type="button" class="btn btn-amber" title="Tự động sửa lỗi theo quy tắc nghiêm ngặt của Manim Compiler">
+            <span>Auto-Fix</span>
+          </button>
+          <button id="btnCompileRender" type="button" class="btn btn-primary" title="Chạy toàn bộ 5 pha biên dịch & kết xuất video MP4 (Ctrl/Cmd + Enter)">
+            <span id="compileSpinner" class="spinner hidden"></span>
+            <span id="compileBtnLabel">Compile &amp; Render MP4</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- 5-Phase Pipeline Status Ribbon -->
+    <section class="pipeline-ribbon" aria-label="5-Phase Compiler Pipeline">
+      <div class="pipeline-stage" id="stage-lexical_ast" data-stage="lexical_ast">
+        <span class="stage-dot"></span>
+        <div class="stage-meta">
+          <span class="stage-name">1. Lexical &amp; AST</span>
+          <span class="stage-time" id="time-lexical_ast">—</span>
+        </div>
+      </div>
+      <div class="pipeline-arrow">→</div>
+      <div class="pipeline-stage" id="stage-semantic_sandbox" data-stage="semantic_sandbox">
+        <span class="stage-dot"></span>
+        <div class="stage-meta">
+          <span class="stage-name">2. Semantic &amp; Sandbox</span>
+          <span class="stage-time" id="time-semantic_sandbox">—</span>
+        </div>
+      </div>
+      <div class="pipeline-arrow">→</div>
+      <div class="pipeline-stage" id="stage-ir_lowering" data-stage="ir_lowering">
+        <span class="stage-dot"></span>
+        <div class="stage-meta">
+          <span class="stage-name">3. Timeline IR &amp; Symbols</span>
+          <span class="stage-time" id="time-ir_lowering">—</span>
+        </div>
+      </div>
+      <div class="pipeline-arrow">→</div>
+      <div class="pipeline-stage" id="stage-manim_render" data-stage="manim_render">
+        <span class="stage-dot"></span>
+        <div class="stage-meta">
+          <span class="stage-name">4. Manim CE Engine</span>
+          <span class="stage-time" id="time-manim_render">—</span>
+        </div>
+      </div>
+      <div class="pipeline-arrow">→</div>
+      <div class="pipeline-stage" id="stage-artifact_mux" data-stage="artifact_mux">
+        <span class="stage-dot"></span>
+        <div class="stage-meta">
+          <span class="stage-name">5. MP4 &amp; Line-Sync</span>
+          <span class="stage-time" id="time-artifact_mux">—</span>
+        </div>
+      </div>
+      <div class="pipeline-summary" id="pipelineSummaryText">Sẵn sàng biên dịch</div>
+    </section>
+
+    <!-- Main Split Workspace: Left Code Editor | Right Video & Timeline Preview -->
+    <main class="workspace-split">
+      <!-- Left: Strict Python Manim Editor with Line Gutter & Playback Sync Arrow -->
+      <section class="editor-pane" aria-label="Python Manim Source Editor">
+        <div class="pane-header">
+          <div class="pane-title-group">
+            <span class="file-pill mono">scene_unit.py</span>
+            <span id="sceneHeaderTitle" class="scene-meta-label">ShapeTransformation</span>
+            <span id="formulaBadge" class="formula-badge mono">Circle ⟶ Square ⟶ Triangle</span>
+          </div>
+          <div class="editor-status-right">
+            <label class="sync-toggle" title="Tự động đánh dấu dòng code Python tương ứng khi video đang phát (VarunRao Playback-to-Line Sync)">
+              <input type="checkbox" id="chkFollowPlayback" checked />
+              <span>Follow Playback Line</span>
+            </label>
+            <button id="btnDownloadPy" type="button" class="btn-ghost" title="Tải về file Python (.py)">Export .py</button>
+          </div>
+        </div>
+
+        <div class="code-editor-container">
+          <div id="lineGutter" class="line-gutter mono" aria-hidden="true"></div>
+          <textarea
+            id="codeEditor"
+            class="code-textarea mono"
+            spellcheck="false"
+            autocapitalize="off"
+            autocomplete="off"
+            autocorrect="off"
+            aria-label="Manim Python Source Code Editor"
+          ></textarea>
+        </div>
+
+        <div class="editor-footer">
+          <span id="cursorPosText" class="mono">Ln 1, Col 1</span>
+          <span id="astQuickStats" class="mono">AST: — nodes | Beats: — | Est: —s</span>
+          <span class="shortcut-hint">Phím tắt: <kbd>⌘/Ctrl + Enter</kbd> Compile · <kbd>Tab</kbd> Indent 4 spaces</span>
+        </div>
+      </section>
+
+      <!-- Right: Rendered MP4 Player + Interactive Beat Timeline + Error Overlay -->
+      <section class="preview-pane" aria-label="Rendered Animation Video & Execution Timeline">
+        <div class="pane-header">
+          <div class="pane-title-group">
+            <span class="pane-title">Rendered Output Preview</span>
+            <span id="renderStatusBadge" class="badge badge-slate">Chưa kết xuất</span>
+          </div>
+          <div class="preview-actions">
+            <button id="btnCapturePng" type="button" class="btn-ghost" disabled title="Chụp khung hình hiện tại thành ảnh PNG sắc nét">
+              Download Frame (.png)
+            </button>
+            <a id="btnDownloadMp4" class="btn-ghost disabled-link" href="#" download="animation.mp4" title="Tải xuống video MP4 đã kết xuất">
+              Download Video (.mp4)
+            </a>
+          </div>
+        </div>
+
+        <!-- 16:9 Aspect-Video Stage -->
+        <div class="video-stage-wrapper">
+          <div class="video-stage">
+            <video id="manimVideo" class="manim-video" controls playsinline preload="metadata"></video>
+
+            <!-- Empty / Placeholder State -->
+            <div id="videoEmptyState" class="video-overlay-state">
+              <div class="empty-icon">∑</div>
+              <h3>Trình Biên Dịch Manim Sẵn Sàng</h3>
+              <p>Nhấn <strong>Compile &amp; Render MP4</strong> (hoặc <kbd>⌘/Ctrl + Enter</kbd>) để kiểm tra nghiêm ngặt cú pháp AST, ngữ nghĩa Manim và kết xuất video hoạt hình toán học.</p>
+            </div>
+
+            <!-- Rendering Progress Overlay -->
+            <div id="videoRenderingOverlay" class="video-overlay-state hidden">
+              <div class="large-spinner"></div>
+              <h3 id="renderingPhaseTitle">Đang chạy Manim CE Compiler...</h3>
+              <p id="renderingPhaseSubtitle">Đang kiểm tra AST, hạ bậc IR và kết xuất các khung hình vector...</p>
+            </div>
+
+            <!-- Compiler Failure Overlay (AnimG style with Auto-Fix button) -->
+            <div id="videoErrorOverlay" class="video-overlay-state error-overlay hidden">
+              <div class="error-banner-box">
+                <div class="error-banner-title" id="errorOverlayTitle">Compilation Failed</div>
+                <pre class="error-banner-pre mono" id="errorOverlayMessage"></pre>
+              </div>
+              <div class="error-overlay-actions">
+                <button id="btnOverlayAutoFix" type="button" class="btn btn-amber">
+                  Auto-Fix Code &amp; Re-Check
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Source Execution Timeline Bar (Manim Web varunrao.com style) -->
+        <div class="timeline-card">
+          <div class="timeline-card-header">
+            <span class="timeline-title">Source Execution Timeline (Đồng bộ Dòng lệnh ↔ Thời gian Video)</span>
+            <span id="activeBeatIndicator" class="mono active-beat-pill">t = 0.00s · Idle</span>
+          </div>
+          <div id="timelineBeatsBar" class="timeline-beats-bar">
+            <div class="timeline-empty">Chưa có mốc thời gian. Hãy chạy Check AST hoặc Compile.</div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Bottom Compiler Inspector Dock (4 Tabs: Diagnostics, AST & Symbols, Compiler Output, Compile Jobs) -->
+    <section class="inspector-dock" aria-label="Compiler Diagnostics and Inspector Dock">
+      <div class="dock-tabs" role="tablist">
+        <button type="button" class="dock-tab active" data-tab="diagnostics" role="tab">
+          <span>Diagnostics (Problems)</span>
+          <span id="diagCountBadge" class="tab-counter">0</span>
+        </button>
+        <button type="button" class="dock-tab" data-tab="symbols" role="tab">
+          <span>AST &amp; Symbol Table (IR)</span>
+          <span id="symbolCountBadge" class="tab-counter">0</span>
+        </button>
+        <button type="button" class="dock-tab" data-tab="logs" role="tab">
+          <span>Compiler Output &amp; Lowered IR</span>
+        </button>
+        <button type="button" class="dock-tab" data-tab="jobs" role="tab">
+          <span>Compile Jobs History</span>
+          <span id="jobsCountBadge" class="tab-counter">0</span>
+        </button>
+      </div>
+
+      <div class="dock-panels">
+        <!-- Tab 1: Strict Compiler Diagnostics -->
+        <div id="panel-diagnostics" class="dock-panel active" role="tabpanel">
+          <div id="diagnosticsList" class="diagnostics-list"></div>
+        </div>
+
+        <!-- Tab 2: AST & Symbol Table -->
+        <div id="panel-symbols" class="dock-panel" role="tabpanel">
+          <div class="symbols-grid-layout">
+            <div class="symbols-table-wrap">
+              <table class="compiler-table">
+                <thead>
+                  <tr>
+                    <th>Symbol</th>
+                    <th>Kind</th>
+                    <th>Inferred Type</th>
+                    <th>Scope</th>
+                    <th>Line:Col</th>
+                    <th>AST Expression</th>
+                  </tr>
+                </thead>
+                <tbody id="symbolsTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 3: Compiler Output Logs & Lowered Code -->
+        <div id="panel-logs" class="dock-panel" role="tabpanel">
+          <div class="logs-split">
+            <div class="log-column">
+              <div class="log-col-header">
+                <span>Manim Compiler Stdout / Stderr &amp; Phase Timings</span>
+                <button id="btnCopyLogs" type="button" class="btn-ghost-xs">Copy Log</button>
+              </div>
+              <pre id="compilerLogOutput" class="log-pre mono">No compiler log output yet.</pre>
+            </div>
+            <div class="log-column">
+              <div class="log-col-header">
+                <span>Phase 3 Lowered Python IR (Executable Unit)</span>
+              </div>
+              <pre id="loweredCodeOutput" class="log-pre mono"># Lowered IR code will appear here after analysis.</pre>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 4: Compile Jobs History -->
+        <div id="panel-jobs" class="dock-panel" role="tabpanel">
+          <table class="compiler-table">
+            <thead>
+              <tr>
+                <th>Time</th>
+                <th>Job ID</th>
+                <th>Scene</th>
+                <th>Quality</th>
+                <th>Status</th>
+                <th>Cache</th>
+                <th>Duration</th>
+                <th>Diagnostics</th>
+              </tr>
+            </thead>
+            <tbody id="jobsTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- Hidden canvas for PNG Screenshot Capture -->
+  <canvas id="screenshotCanvas" class="hidden"></canvas>
+  <script src="/app.js"></script>
+</body>
+</html>
