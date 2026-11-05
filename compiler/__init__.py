@@ -2,24 +2,29 @@
 
 from .analyzer import analyze_manim_source, auto_fix_manim_source
 from .diagnostics import (
+    COMPILER_RULES,
     CompilerDiagnostic,
     CompilationResult,
     CompilationStageMetric,
     SymbolEntry,
     TimelineBeat,
 )
-from .renderer import compile_and_render
-from .templates import MANIM_TEMPLATES, get_template_by_id
+from .renderer import SAVED_ANIMATIONS_DIR, compile_and_render, list_saved_animations
+from .templates import MANIM_TEMPLATES, generate_manim_from_prompt, get_template_by_id
 
 __all__ = [
+    "COMPILER_RULES",
     "CompilerDiagnostic",
     "CompilationResult",
     "CompilationStageMetric",
     "SymbolEntry",
     "TimelineBeat",
+    "SAVED_ANIMATIONS_DIR",
     "analyze_manim_source",
     "auto_fix_manim_source",
     "compile_and_render",
+    "list_saved_animations",
     "MANIM_TEMPLATES",
     "get_template_by_id",
+    "generate_manim_from_prompt",
 ]

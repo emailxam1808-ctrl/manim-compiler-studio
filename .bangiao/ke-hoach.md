@@ -1,94 +1,100 @@
-# BẢN VẼ THI CÔNG: MANIM STRICT COMPILER STUDIO
+# BẢN VẼ THI CÔNG — AGENT 1: PLANNER (KIẾN TRÚC SƯ)
+**Dự án**: Tái tạo toàn diện `https://animg.app/vi/playground` (AnimG Studio 1080p Unlimited Edition)
+**Nhánh Git**: `feature/manim-strict-compiler`
 
 ## CÂU HỎI CÒN BỎ NGỎ
-- Không có. Yêu cầu của người dùng và dữ liệu dịch ngược từ REA (`https://animg.app/playground` và `https://manim.varunrao.com/`) đã đầy đủ, rõ ràng 100%.
+- Không có câu hỏi bỏ ngỏ. Toàn bộ mã nguồn frontend của `https://animg.app/vi/playground` đã được dịch ngược bằng REA (`ev_54002a1031927e9bdcd6d19e9ed5163292dbd2ccc0f05baae072fb9b270c1b57` & `ev_b31bc28f5b372faedc9dd8daf084ca521d2de9a4f12b94a848a7d60fa85522be`) và yêu cầu của người dùng đã rõ ràng tuyệt đối.
 
 ---
 
-## 1. Mục Tiêu Hệ Thống (Từ Kết Quả Dịch Ngược REA)
+## 1. Phân Tích Dịch Ngược `https://animg.app/vi/playground` (Bằng Chứng REA)
+Từ các chunk Next.js đã trích xuất (`source-31-4f3b539cd9d200bbc7a2709c2ea34190573e99242465a4d6cf8e9c72fb4ce9d2.js`, `source-12-c5ed2ac4aa0f274ccb5d31efd18df183385059ec26080ce9626c4d446e6e287e.js`, `source-1-5abbc0970e1b22c2eb7b1c5be4d254ac4211b1ab73735054c76cb7b08d0be03c.js`, `6103-d61920d5689ee584.js`, và `4997a5e8c9801126.css`), ứng dụng gốc bao gồm:
 
-Xây dựng ứng dụng web **Manim Strict Compiler Studio** đóng vai trò là một **trình biên dịch (Compiler) nghiêm ngặt thực thụ** cho thư viện **Manim Community Edition**, biến mã nguồn Python Manim thành video hoạt hình toán học MP4 mượt mà, kết hợp toàn bộ tính năng ưu việt đã được REA dịch ngược từ:
-1. **`https://animg.app/playground`** (`ev_54002a10...`, chunk `source-31`):
-   - Tự động nhận diện tên lớp `Scene` từ mã nguồn.
-   - Chế độ chọn chất lượng kết xuất (`Low` / `Medium` / `High` / `FullHD`).
-   - Lớp phủ báo lỗi trực quan kèm tính năng **Auto-Fix Code (Sửa lỗi tự động theo chuẩn Compiler & AI)**.
-   - Giao diện Split-Pane đáp ứng (Code Editor bên trái, Video Preview 16:9 bên phải, hỗ trợ chuyển tab trên màn hình nhỏ).
-2. **`https://manim.varunrao.com/`** (`ev_15c86e8b...`, `ev_4ed73cae...`, chunk `source-20`):
-   - Quy trình biên dịch đa pha tường minh có đo thời gian từng chặng (`compileProfiling`: `Preflight AST` -> `Semantic & Sandbox Check` -> `IR & Timeline Lowering` -> `Manim CE Frame Rendering` -> `Artifact Packaging`).
-   - Đồng bộ hóa 2 chiều giữa thời gian phát video và dòng code Python (`sourceExecutionTimeline` & `playbackHighlightLine`: khi video chạy, dòng lệnh `self.play(...)` / `self.wait(...)` tương ứng sáng lên; nhấp vào bước trong timeline hoặc dòng lệnh sẽ tua video tới đúng thời điểm đó).
-   - Bảng điều khiển **Compiler Output**, **Diagnostics (Lỗi/Cảnh báo kèm dòng, cột, mã lỗi `MCxxx`)**, **AST & Symbol Table Inspector**, và **Compile Jobs History**.
-   - Xuất video `.mp4`, chụp ảnh khung hình `.png` (`Download Screenshot`), xuất kịch bản `.py`, và kho bài mẫu Toán học chuẩn Manim (Giải tích, Đại số tuyến tính, Hình học, Chuỗi Fourier, Biến đổi hình học, Định lý Pythagoras, Hệ tọa độ cực...).
-
----
-
-## 2. Cấu Trúc Thư Mục & Danh Sách File Cần Tạo
-
-Dự án đặt tại `/Users/huyhoang/Downloads/manim-compiler-studio`:
-
-1. `compiler/__init__.py`
-2. `compiler/diagnostics.py`:
-   - Định nghĩa cấu trúc dữ liệu `CompilerDiagnostic`, `SymbolEntry`, `TimelineBeat`, `CompilationStageMetric`, `CompilationResult`.
-   - Hệ thống mã lỗi nghiêm ngặt của Manim Compiler (`MC001` đến `MC012`):
-     - `MC001` (`ERROR`): Lỗi cú pháp Python (`SyntaxError` / `IndentationError`) kèm dòng, cột, dòng mã nguồn và con trỏ `^`.
-     - `MC002` (`ERROR`): Vi phạm Sandbox bảo mật — cấm import hoặc gọi các module/hàm hệ thống nguy hiểm (`os`, `sys`, `subprocess`, `socket`, `shutil`, `pathlib`, `urllib`, `http`, `open`, `eval`, `exec`, `compile`, `__import__`).
-     - `MC003` (`ERROR`): Thiếu câu lệnh import Manim (`from manim import *` hoặc `import manim`).
-     - `MC004` (`ERROR`): Không tìm thấy lớp kế thừa từ họ `Scene` hợp lệ (`Scene`, `ThreeDScene`, `MovingCameraScene`, `LinearTransformationScene`, `VectorScene`, `ZoomedScene`).
-     - `MC005` (`ERROR`): Lớp `Scene` không định nghĩa phương thức `def construct(self):` hoặc `construct` là hàm `async def`.
-     - `MC006` (`ERROR`): Chữ ký hàm `construct` thiếu tham số đầu tiên `self`.
-     - `MC007` (`ERROR`): Lỗi sử dụng API ManimGL cũ không tương thích với Manim Community (`ShowCreation`, `TextMobject`, `TexMobject`, `CONFIG = {}`) kèm gợi ý sửa chính xác sang `Create`, `Text`, `MathTex`.
-     - `MC008` (`ERROR`): Gọi `self.play()` rỗng không có đối số animation, hoặc `self.wait()` có thời lượng `<= 0` hoặc vượt quá giới hạn an toàn (`> 60s`), hoặc `run_time <= 0`.
-     - `MC009` (`ERROR`): Sử dụng tên biến/Mobject hoặc hàm chưa được định nghĩa trong phạm vi (Unresolved Symbol Analysis).
-     - `MC010` (`WARNING`): Phương thức `construct(self)` không chứa bất kỳ lệnh kết xuất nào (`self.play`, `self.wait`, `self.add`).
-     - `MC011` (`WARNING`): Khởi tạo `MathTex` / `Tex` khi môi trường không có `latex`/`dvisvgm` (hệ thống tự động cung cấp cơ chế chuyển đổi an toàn hoặc cảnh báo rõ ràng).
-     - `MC012` (`ERROR`): Lỗi Runtime trong quá trình Manim CE thực thi kết xuất (bóc tách chính xác số dòng lỗi trong file người dùng từ Python traceback).
-3. `compiler/analyzer.py`:
-   - Thực thi **Pha 1 (Lexical & AST Parsing)**, **Pha 2 (Strict Semantic & Sandbox Verification)**, và **Pha 3 (Symbol Table & Source Execution Timeline IR Lowering)**.
-   - Hàm chính:
-     - `analyze_manim_source(code: str, target_scene: str | None = None) -> dict`
-     - `auto_fix_manim_source(code: str, diagnostics: list[dict]) -> dict` (Tự động sửa các lỗi chuẩn như thiếu `from manim import *`, thiếu `self` trong `construct()`, thay `ShowCreation` -> `Create`, `TextMobject` -> `Text`, `TexMobject` -> `MathTex`, sửa `self.play()` rỗng, hoặc bọc code rời vào `class AutoScene(Scene): def construct(self): ...`).
-4. `compiler/renderer.py`:
-   - Thực thi **Pha 4 (Manim CE Execution Engine)** và **Pha 5 (Artifact Bundling & Segment Cache)**.
-   - Hỗ trợ tự động tiền xử lý (`LaTeX-free Math Fallback Transpiler`) khi máy chủ không cài gói TeX nặng (~4GB) bằng cách chuyển đổi biểu thức `MathTex`/`Tex` sang ký hiệu Toán học Unicode/Text sắc nét của Manim Cairo/Pango hoặc giữ nguyên nếu hệ thống có `latex`, đảm bảo **mọi đoạn code toán học đều render ra video `.mp4` thành công 100%**.
-   - Hàm chính:
-     - `compile_and_render(code: str, scene_name: str | None = None, quality: str = "low") -> dict`
-5. `compiler/templates.py`:
-   - Kho 8 kịch bản Toán học mẫu chuẩn Manim Community (kèm metadata `# title:`, `# description:`, công thức toán học và biểu đồ trực quan):
-     1. `ShapeTransformation`: Biến đổi hình học cơ bản (`Circle` -> `Square` -> `Triangle`).
-     2. `FourierSquareWave`: Tổng hợp chuỗi Fourier xấp xỉ sóng vuông ($\sum \frac{\sin(nx)}{n}$).
-     3. `UnitCircleSineWave`: Đường tròn lượng giác & sự hình thành hàm $\sin(\theta)$ với `ValueTracker` và `always_redraw`.
-     4. `RiemannIntegralCalculus`: Tích phân xác định & tổng diện tích hình chữ nhật Riemann dưới đường cong $f(x) = -0.25x^2 + 3$.
-     5. `LinearTransformationMatrix`: Phép biến đổi tuyến tính 2D với ma trận $\begin{bmatrix} 1 & 1 \\ 0 & 1 \end{bmatrix}$ và chuyển động lưới tọa độ `NumberPlane`.
-     6. `PythagoreanTheoremProof`: Minh họa trực quan định lý Pythagoras $a^2 + b^2 = c^2$ bằng diện tích hình vuông.
-     7. `TaylorSeriesApproximation`: Khai triển chuỗi Taylor của $\cos(x)$ bậc 0, 2, 4, 6 quanh $x = 0$.
-     8. `PolarRoseCurves`: Đường cong hoa hồng trong hệ tọa độ cực $r(\theta) = 2\cos(k\theta)$.
-6. `server.py`:
-   - HTTP API Server chuẩn (sử dụng thư viện chuẩn Python `http.server.ThreadingHTTPServer` hoặc FastAPI/Flask không phụ thuộc ngoài để chạy độc lập trong môi trường Python của Manim) phục vụ cả Frontend tĩnh lẫn REST API:
-     - `GET /api/health`: Trạng thái compiler, phiên bản Manim CE, FFmpeg, bộ nhớ cache.
-     - `GET /api/templates`: Danh sách các mẫu Toán học chuẩn.
-     - `POST /api/compile/check`: Chỉ chạy Pha 1 + Pha 2 + Pha 3 (kiểm tra tức thời AST, ngữ nghĩa, bảng ký hiệu, timeline IR trong `< 20ms` khi người dùng đang gõ code).
-     - `POST /api/compile/render`: Chạy toàn bộ 5 pha biên dịch và kết xuất video `.mp4`, trả về đường dẫn video, timeline đồng bộ từng dòng code, bảng ký hiệu, log chi tiết và thời gian từng pha.
-     - `POST /api/compile/fix`: Tự động sửa mã nguồn dựa trên danh sách mã lỗi `MCxxx` của Compiler.
-     - `GET /api/jobs`: Lịch sử các tiến trình biên dịch (`Compile Jobs`).
-     - `GET /api/artifacts/<job_id>/<filename>`: Phục vụ file `.mp4` hỗ trợ HTTP Range requests (`206 Partial Content`) để tua video mượt mà trên trình duyệt.
-7. `web/index.html`, `web/styles.css`, `web/app.js`:
-   - Giao diện **Manim Strict Compiler Studio** hiện đại, tối ưu cho Toán học & Lập trình:
-     - Trình soạn thảo code có đánh số dòng, highlight dòng lỗi (`MCxxx`), và mũi tên đồng bộ phát video (`Playback-to-Line Sync`) giống `manim.varunrao.com`.
-     - Thanh chọn Scene tự động, chọn Quality (`Low 480p15`, `Medium 720p30`, `High 1080p60`), nút `Check AST` (kiểm tra nhanh) và `Compile & Render MP4`.
-     - Trình phát video 16:9 kèm thanh **Interactive Beat Timeline** (hiển thị từng lệnh `self.play` / `self.wait` trên thanh thời gian; nhấp vào beat sẽ tua video và nhảy tới dòng code tương ứng), nút **Download MP4**, nút **Capture PNG Frame** (chụp khung hình hiện tại từ canvas).
-     - Bảng điều khiển phía dưới gồm 4 tab chuyên sâu:
-       1. **Diagnostics (`Problems`)**: Danh sách lỗi/cảnh báo kèm mã `MCxxx`, dòng/cột, giải thích quy tắc compiler và nút **Auto-Fix Code**.
-       2. **AST & Symbol Table (`IR Inspector`)**: Hiển thị cây Scene, danh sách Mobjects, Animations, biến toán học và bảng phân bổ thời gian `sourceExecutionTimeline`.
-       3. **Compiler Output (`5-Phase Logs`)**: Biểu đồ thời gian 5 pha biên dịch (`Preflight AST`, `Semantic Check`, `IR Lowering`, `Manim CE Render`, `Artifact Mux`) và log stdout/stderr thực tế từ Manim CE.
-       4. **Compile Jobs (`History`)**: Lịch sử các lần biên dịch kèm trạng thái, thời gian chạy, cache hit/miss.
-8. `tests/test_compiler.py`:
-   - Bộ kiểm thử tự động độc lập cho Tester Agent (kiểm tra toàn bộ Happy path, Edge cases, Failure cases từ `MC001` đến `MC012`, Auto-Fixer, và kết xuất MP4 thực tế).
+1. **Header điều hướng (`<header>`)**:
+   - Logo `AnimG` (`/logo.svg`: vòng tròn `#1a1a2e`, hai vành tròn đồng tâm `#3b82f6` và `#ffffff`, chữ `A` ở tâm) + nhãn `"AnimG"`.
+   - Menu chính:
+     - `Sân chơi` (`/playground` — Trình soạn thảo và chạy Manim trực tuyến)
+     - `Tạo` (`/creator` — Tạo hoạt ảnh Manim từ mô tả văn bản / AI Prompt -> Đặc tả Spec -> Mã Python -> Video 1080p)
+     - `Thư viện` (`/library` — Thư viện ví dụ hoạt ảnh toán học tái sử dụng, lọc theo Đối tượng & Thể loại)
+     - `Ví dụ` (`/examples` — Các bài toán trực quan hóa kiến thức: Giải tích, Đại số tuyến tính, Lượng giác, Hình học, Chuỗi Fourier)
+     - `Tác phẩm của tôi` (`My Animations` — Danh sách các video 1080p đã kết xuất và lưu trực tiếp trên máy tính người dùng)
+     - Menu `Hỗ trợ` (`AnimG hoạt động thế nào`, `Tài liệu Manim`, `Kiểm tra Compiler Rules`).
+   - Bộ chuyển đổi ngôn ngữ: `🇻🇳 Tiếng Việt` / `🇺🇸 English`.
+2. **Bố cục Sân Chơi (`/vi/playground`)**:
+   - Chia đôi màn hình (`flex-[1.5]` cột Trình soạn thảo mã bên trái | `flex-1` cột Xem trước bên phải; trên màn hình nhỏ có thanh tab `Mã` / `Xem trước`).
+   - **Thanh công cụ Editor**:
+     - Bên trái: Biểu tượng Scene + tên lớp Scene tự động nhận diện qua Regex `/class\s+(\w+)\s*\([^)]*\bScene\b[^)]*\)/` (hoặc `"Không tìm thấy cảnh"`), kèm bộ chọn nhanh bài toán mẫu và nút Sao chép mã / Định dạng / Tải `.py`.
+     - Bên phải:
+       - Chế độ Chất lượng 1080p: Luôn xuất ở độ phân giải **Full HD 1080p (`1920×1080`)** theo đúng yêu cầu (`1080p · 30fps` để lặp nhanh và `1080p · 60fps` siêu mượt).
+       - Nút `Kết xuất` (`.btn-primary`, màu xanh `#00ED64`, chữ `#001E2B`, bo tròn `rounded-pill`).
+   - **Cột Xem Trước (`#playground-preview-panel`)**:
+     - Header: Tiêu đề `"Viết và chạy Manim online"`, phụ đề giải thích, và huy hiệu **`Pro · Render 1080p không giới hạn`** (loại bỏ hoàn toàn giới hạn lượt render miễn phí, loại bỏ nút `Mua 24 giờ với $1`, loại bỏ hộp thoại thanh toán Stripe/PayPal, loại bỏ watermark).
+     - Khung Video 16:9 (`.card-base.aspect-video`):
+       - Trình phát video 1080p với nút phủ `"Phát video"`, thanh điều khiển mượt mà, nút **Tải MP4 (1080p)**, nút **Chụp ảnh PNG (1080p)**, và thông tin chi tiết file đã lưu trên máy.
+       - Lớp phủ khi đang kết xuất (`isRendering`): Vòng xoay xanh `#00ED64` + trạng thái `"Đang xử lý…"` + thanh tiến trình 5 pha của Manim Compiler.
+       - Lớp phủ khi có lỗi (`renderError`): Hộp `.status-error` hiển thị `"Kết xuất thất bại"` kèm chi tiết dòng lỗi từ bộ biên dịch Manim và nút **"Sửa bằng AI" (`Sửa bằng AI`)** được mở khóa hoàn toàn miễn phí.
+     - Khu vực **Mẹo nhanh (`quickTips`)**: 3 thẻ hướng dẫn (`Viết mã Manim`, `Kết xuất animation`, `Lặp nhanh`) kèm danh sách phím tắt và đồng bộ dòng lệnh theo thời gian phát video (`Timeline Beats`).
+     - Thanh nổi phía dưới (`create-animation-cta`): `"Tạo animation với AnimG AI"` + nút `"Tạo ngay"` mở nhanh chế độ tạo hoạt ảnh từ văn bản.
 
 ---
 
-## 3. Các Trường Hợp Biên (Edge Cases) Bắt Buộc Xử Lý
+## 2. Quy Định Thiết Kế Giao Diện & Màu Sắc (Strict Design Rules)
+1. **Tuyệt đối KHÔNG sử dụng màu gradient hay màu loang**:
+   - Cấm hoàn toàn `linear-gradient`, `radial-gradient`, `conic-gradient` và các hiệu ứng blur loang màu trong toàn bộ file `web/styles.css` và `web/index.html`.
+2. **Bảng màu phẳng hiện đại, trẻ trung, năng động, hài hòa (Solid Modern Youth Palette)**:
+   - `--brand-green`: `#00ED64` (Xanh lục điện tử năng động — màu chủ đạo của AnimG)
+   - `--brand-green-hover`: `#00D659`
+   - `--brand-green-dark`: `#00684A` (Xanh ngọc đậm cho nhãn trạng thái & điểm nhấn văn bản)
+   - `--brand-green-soft`: `#E6FBF0` (Nền xanh bạc hà nhạt phẳng cho badge và trạng thái chọn)
+   - `--ink` / `--brand-teal-deep`: `#001E2B` (Xanh mực đậm sắc nét cho chữ chính và khung code/video)
+   - `--steel`: `#4B5E69` (Xám xanh trung tính cho chữ phụ)
+   - `--canvas`: `#FFFFFF` (Trắng tinh khiết cho nền chính)
+   - `--surface`: `#F6F9F8` (Nền xám bạc hà phẳng cho cột Xem trước và thẻ phụ)
+   - `--surface-elevated`: `#EDF2F0`
+   - `--hairline`: `#DCE3E6` (Viền mảnh sắc nét)
+   - `--accent-coral`: `#FF5A36` (Cam san hô trẻ trung cho điểm nhấn AI / CTA)
+   - `--accent-blue`: `#2563EB` (Xanh coban cho nhãn 1080p & thông số kỹ thuật)
+3. **Chuyển động mượt mà (60fps Smooth Micro-interactions)**:
+   - Mọi tương tác nút bấm, chuyển tab (`Sân chơi`, `Tạo bằng AI`, `Thư viện`, `Ví dụ`, `Tác phẩm đã lưu`), đóng/mở ngăn kéo đều sử dụng `transition: all 0.22s cubic-bezier(0.16, 1, 0.3, 1)` và `@keyframes fadeInSlideUp` mượt mà.
 
-1. **Mã nguồn rỗng hoặc chỉ chứa comment/khoảng trắng**: Báo lỗi `MC003`/`MC004` rõ ràng, không làm crash parser.
-2. **File chứa nhiều lớp `Scene`**: Tự động phát hiện toàn bộ danh sách các lớp `Scene` và cho phép người dùng chọn lớp `Scene` muốn biên dịch (mặc định chọn lớp đầu tiên nếu không chỉ định).
-3. **Biểu thức `MathTex` / `Tex` khi máy không cài TeX Live**: Tự động chuyển đổi thông minh các macro LaTeX toán học phổ biến (`\frac`, `\sum`, `\int`, `\sqrt`, `\pi`, `\theta`, `\alpha`, `\beta`, `\infty`, `\cdot`, `\times`, `\pm`, `\le`, `\ge`, `\neq`, `\to`, chỉ số trên `^`, chỉ số dưới `_`) sang đối tượng `Text` Unicode toán học sắc nét để không bao giờ bị văng lỗi `FileNotFoundError: latex` khi render.
-4. **Vòng lặp vô hạn hoặc render quá nặng**: Áp dụng timeout cứng cho tiến trình con `manim` (ví dụ `120s`) và giới hạn `self.wait()` tối đa để bảo vệ tài nguyên máy chủ.
-5. **Bộ nhớ đệm thông minh (Artifact Caching)**: Băm SHA-256 của `(normalized_code, scene_name, quality)` để trả về kết quả tức thì (`cache_hit: true`) nếu mã nguồn và cấu hình không đổi, giống cơ chế `reusing_cached_segment` của `manim.varunrao.com`.
+---
+
+## 3. Kế Hoạch Thi Công Chi Tiết Theo Module
+
+### 3.1. Backend & Engine Kết Xuất 1080p Không Giới Hạn (`compiler/` & `server.py`)
+1. **`compiler/renderer.py`**:
+   - Nâng cấp `QUALITY_PRESETS` để **mọi chế độ xuất đều đạt chuẩn Full HD 1080p (`1920x1080`)**:
+     - `"high"` (mặc định): `-qh` (`1920x1080 @ 60 FPS`) — Siêu mượt 60 khung hình/giây.
+     - `"standard_1080p"` / `"low"`: `--resolution 1920,1080 --frame_rate 30 -qk` (hoặc `-qh --frame_rate 30`) — Vẫn giữ nguyên độ phân giải **1920×1080 (1080p)** ở 30 FPS để lặp nhanh mà không bao giờ hạ xuống 480p.
+     - `"medium"`: `-qh` (`1920x1080 @ 60 FPS`).
+   - Lưu trữ bền vững trên máy người dùng tại thư mục `/Users/huyhoang/Downloads/manim-compiler-studio/saved_animations/`:
+     - Mỗi lần render thành công sẽ lưu bản sao video MP4 1080p (`<timestamp>_<SceneName>_1080p.mp4`), mã nguồn Python (`<SceneName>.py`), và metadata vào `saved_animations/index.json` để người dùng có thể truy cập trực tiếp từ Finder hoặc tab **Tác phẩm của tôi (`My Animations`)**.
+2. **`compiler/templates.py`**:
+   - Mở rộng kho dữ liệu bao gồm:
+     - Mẫu mặc định chính xác từ `animg.app/vi/playground` (`ShapeTransformation`: `Circle` -> `Square` -> `Triangle`).
+     - Toàn bộ các bài toán trong **Thư viện (`Library`)** và **Ví dụ (`Examples`)** của `animg.app/vi`:
+       1. *Biến đổi Hình học (`ShapeTransformation`)*
+       2. *Đạo hàm & Độ dốc tiếp tuyến (`DerivativeTangentSlope`)*
+       3. *Tích phân Tổng Riemann (`RiemannIntegralCalculus`)*
+       4. *Định lý Pythagoras trực quan (`PythagoreanProof`)*
+       5. *Đường tròn lượng giác & Sóng Sin (`UnitCircleSineWave`)*
+       6. *Biến đổi tuyến tính Ma trận 2×2 (`LinearTransformationMatrix`)*
+       7. *Chuỗi Fourier Sóng vuông (`FourierSquareWave`)*
+       8. *Nhân số phức & Công thức Euler (`ComplexEulerRotation`)*
+       9. *Xấp xỉ Chuỗi Taylor (`TaylorSeriesApproximation`)*
+       10. *Đồ thị Thuật toán & Quy hoạch động (`GraphShortestPath`)*
+   - Bổ sung bộ sinh mã **AI Animation Creator (`generate_manim_from_prompt`)** kết hợp từ khóa toán học thông minh + mô hình cục bộ `Qwen2.5-Coder` (nếu khả dụng) để chuyển mô tả tiếng Việt/tiếng Anh của người dùng thành **Đặc tả (`Specification`)** + **Mã nguồn Python Manim chuẩn** + **Kết xuất 1080p**.
+3. **`server.py`**:
+   - Cung cấp đầy đủ các API tương thích 100% với `animg.app/vi/playground` và mở rộng:
+     - `GET /logo.svg`: Trả về logo SVG chuẩn của AnimG.
+     - `GET /api/playground/usage`: Luôn trả về `{"plan": "pro", "unlimited": true, "remaining": 999999, "passStatus": "active", "resolution": "1920x1080", "watermark": false}`.
+     - `POST /api/playground/render` & `POST /api/compile/render`: Biên dịch nghiêm ngặt và kết xuất video MP4 chuẩn **1080p (`1920x1080`)**, lưu vào `saved_animations/`.
+     - `POST /api/playground/fix-code` & `POST /api/compile/fix`: Sửa lỗi tự động bằng AST + AI mà không kiểm tra trả phí.
+     - `POST /api/creator/generate`: Nhận `{ prompt, subject, model }` từ màn hình **Tạo (`Creator`)**, trả về `{ title, specification, code, scene_name }`.
+     - `GET /api/saved-animations`: Trả về danh sách các video 1080p đã lưu trong `/Users/huyhoang/Downloads/manim-compiler-studio/saved_animations/`.
+
+### 3.2. Frontend (`web/index.html`, `web/styles.css`, `web/app.js`)
+- Dựng lại giao diện chuẩn xác của `https://animg.app/vi/playground` kèm các khu vực điều hướng tích hợp (`Sân chơi`, `Tạo bằng AI`, `Thư viện & Ví dụ`, `Tác phẩm đã lưu (1080p)`):
+  - **Không dùng bất kỳ thuộc tính `gradient` nào** trong CSS.
+  - Phông chữ hiện đại (`DM Sans` / `Inter` cho UI và `Source Code Pro` / `JetBrains Mono` cho trình soạn thảo mã).
+  - Trình soạn thảo mã Python có đánh số dòng, tô sáng dòng đang phát theo video, phát hiện lỗi AST theo thời gian thực, thanh chọn mẫu nhanh và nút **Kết xuất 1080p**.

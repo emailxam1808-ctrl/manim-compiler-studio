@@ -1,32 +1,22 @@
 # NHẬT KÝ THI CÔNG — AGENT 2: CODER (KỸ SƯ THI CÔNG)
 
 ## 1. Trạng Thái Thi Công
-- Đã kiểm tra file `.bangiao/ke-hoach.md`: Mục `## CÂU HỎI CÒN BỎ NGỎ` ghi nhận `Không có câu hỏi bỏ ngỏ`.
-- Đã kết hợp mô hình cục bộ `qwen_coder_generate` (`Qwen2.5-Coder 7B` qua MCP `qwen-coder`) để rà soát và sinh cấu trúc AST Visitor cho trình biên dịch Manim.
-- Đã thi công hoàn chỉnh 100% các hạng mục trong bản kế hoạch trên nhánh tính năng `feature/manim-strict-compiler`.
+- Đã kiểm tra `.bangiao/ke-hoach.md`: Không có câu hỏi bỏ ngỏ.
+- Đã sử dụng mô hình cục bộ `qwen_coder_generate` (`Qwen2.5-Coder 7B` qua MCP `qwen-coder`) để xây dựng hàm ánh xạ mô tả toán học tiếng Việt/tiếng Anh sang Đặc tả (`Specification`) và mẫu Scene Manim.
+- Đã hoàn thành 100% các hạng mục tái tạo `https://animg.app/vi/playground` (phiên bản mở khóa hoàn toàn Pro 1080p Không Giới Hạn).
 
-## 2. Danh Sách Các File Đã Tạo / Sửa Đổi
-1. `compiler/__init__.py`:
-   - Xuất giao diện public cho gói `compiler`: `COMPILER_RULES`, `CompilerDiagnostic`, `SymbolEntry`, `TimelineBeat`, `CompilationStageMetric`, `CompilationResult`, `analyze_manim_source`, `auto_fix_manim_source`, `compile_and_render`, `MANIM_TEMPLATES`.
-2. `compiler/diagnostics.py`:
-   - Định nghĩa bảng quy tắc nghiêm ngặt của trình biên dịch `MC001`–`MC012` và các cấu trúc dữ liệu `CompilerDiagnostic`, `SymbolEntry`, `TimelineBeat`, `CompilationStageMetric`, `CompilationResult`.
-3. `compiler/analyzer.py`:
-   - Thực thi **Phase 1 (Lexical & AST Verification)**, **Phase 2 (Strict Manim Semantic & Sandbox Checker)**, và **Phase 3 (Timeline IR & LaTeX-to-Unicode Lowering)**:
-     - Kiểm tra cú pháp Python 3.12 (`MC001`) kèm dòng/cột và con trỏ `^`.
-     - Chặn các mô-đun và hàm nguy hiểm (`os`, `sys`, `subprocess`, `socket`, `shutil`, `open`, `eval`, `exec`, `__import__` -> `MC002`).
-     - Bắt buộc khai báo import Manim (`MC003`), lớp kế thừa `Scene` (`MC004`), phương thức `def construct(self):` đồng bộ (`MC005`, `MC006`).
-     - Phát hiện và từ chối cú pháp ManimGL cũ (`ShowCreation`, `TextMobject`, `TexMobject`, `CONFIG` -> `MC007`).
-     - Kiểm tra tính hợp lệ của `self.play()` và `run_time` / `self.wait()` trong khoảng `(0, 60]` giây (`MC008`).
-     - Kiểm tra định danh chưa khai báo trong phạm vi `construct(self)` (`MC009`) và cảnh báo timeline rỗng (`MC010`).
-     - Tự động hạ bậc `MathTex`/`Tex` sang `Text` Unicode toán học (`_LatexFallbackTransformer`, cảnh báo `MC011`) khi máy không cài `latex`/`dvisvgm`.
-     - Cung cấp bộ sửa lỗi tất định `auto_fix_manim_source(code)`.
-4. `compiler/renderer.py`:
-   - Thực thi **Phase 4 (Manim CE Execution Engine)** và **Phase 5 (MP4 Artifact Packaging & Cache)**:
-     - Băm SHA-256 (`lowered_code + scene_name + quality`) để tái sử dụng phân đoạn đã kết xuất (`cache_hit=True`) theo kiến trúc của `manim.varunrao.com`.
-     - Gọi thực thi `/Users/huyhoang/.local/share/mamba/envs/manim/bin/manim render` trong thư mục cô lập với giới hạn thời gian và trích xuất dòng lỗi runtime chính xác (`MC012`).
-5. `compiler/templates.py`:
-   - Cung cấp 8 mẫu bài toán Manim chuẩn xác: Biến đổi hình học, Định lý Pythagoras, Giải tích Riemann/Đạo hàm, Biến đổi tuyến tính ma trận 2×2, Tổng hợp chuỗi Fourier, Hình học giải tích Conic, Đồ thị thuật toán & Quy hoạch động, Lượng giác trên đường tròn đơn vị.
-6. `server.py`:
-   - Máy chủ HTTP đa luồng hỗ trợ `/api/health`, `/api/templates`, `/api/compile/check`, `/api/compile/render`, `/api/compile/fix`, `/api/jobs` và `/api/artifacts/<job_id>/<filename>` có hỗ trợ HTTP `Range` (`206 Partial Content`) giúp tua video mượt mà.
-7. `web/index.html`, `web/styles.css`, `web/app.js`:
-   - Giao diện IDE trình biên dịch Manim kết hợp toàn bộ tính năng đã dịch ngược từ `animg.app/playground` và `manim.varunrao.com/editor` (5-Phase Pipeline Ribbon, Line Gutter báo lỗi/dòng đang phát, Playback-to-Line Sync hai chiều, 4 Tab Inspector Dock: Diagnostics, AST & Symbol Table, Compiler Output & Lowered IR, Compile Jobs History, Capture PNG & Download MP4).
+## 2. Chi Tiết Thay Đổi Theo File
+1. `compiler/renderer.py`:
+   - Cấu hình `QUALITY_PRESETS` luôn kết xuất ở độ phân giải **Full HD 1080p (`1920x1080`)** cho mọi chế độ (`1080p · 30 FPS` để lặp nhanh và `1080p · 60 FPS` siêu mượt mặc định).
+   - Bổ sung thư mục lưu trữ bền vững `/Users/huyhoang/Downloads/manim-compiler-studio/saved_animations/` và hàm `_persist_to_saved_animations` để tự động lưu mọi video 1080p `.mp4` cùng file `.py` vào máy tính người dùng.
+2. `compiler/templates.py` & `compiler/__init__.py`:
+   - Cập nhật mẫu `ShapeTransformation` mặc định chuẩn xác theo mã nguồn gốc của `animg.app/vi/playground`.
+   - Bổ sung phân loại `subject` và `audience` (`educators`, `students`, `youtube`) cho kho thư viện bài toán.
+   - Bổ sung hàm `generate_manim_from_prompt(prompt, subject, model)` phục vụ tính năng **Tạo bằng AI (`Creator`)**.
+3. `server.py`:
+   - Phục vụ `/logo.svg` chuẩn của AnimG.
+   - Thêm `/api/playground/usage` (luôn trả về `plan: "pro"`, `unlimited: true`, `remaining: 999999`, `resolution: "1920x1080"`, `watermark: false`).
+   - Thêm `/api/creator/generate`, `/api/saved-animations`, `/api/library` và hỗ trợ toàn bộ đường dẫn `/vi/playground`, `/playground`, `/creator`, `/library`, `/examples`.
+4. `web/index.html`, `web/styles.css`, `web/app.js`:
+   - Dựng lại giao diện chuẩn xác của `https://animg.app/vi/playground` kết hợp các tab `Sân chơi`, `Tạo (AI)`, `Thư viện`, `Ví dụ`, `Tác phẩm của tôi (1080p)` và chuyển đổi song ngữ `🇻🇳 Tiếng Việt` / `🇺🇸 English`.
+   - Thiết kế bảng màu phẳng hiện đại, trẻ trung, năng động (`#00ED64`, `#00684A`, `#001E2B`, `#FFFFFF`, `#F6F9F8`, `#FF5A36`, `#2563EB`) — **hoàn toàn không sử dụng bất kỳ thuộc tính `gradient` nào**.

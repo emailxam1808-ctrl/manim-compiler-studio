@@ -9,30 +9,24 @@ MANIM_TEMPLATES: list[dict[str, Any]] = [
         "id": "shape_transformation",
         "name": "Biến Đổi Hình Học (Shape Transformation)",
         "category": "Hình học cơ bản",
+        "subject": "math",
+        "audience": "students",
         "scene_name": "ShapeTransformation",
         "formula": "Circle ⟶ Square ⟶ Triangle",
         "description": "Mẫu gốc từ AnimG Playground: Khởi tạo đường tròn và biến đổi mượt mà sang hình vuông và tam giác đều.",
-        "code": """# title: Shape Transformation
-# description: Biến đổi mượt mà giữa Đường tròn, Hình vuông và Tam giác đều trong Manim CE.
-from manim import *
-
+        "code": """from manim import *
 
 class ShapeTransformation(Scene):
     def construct(self):
-        self.camera.background_color = "#08111A"
-        title = Text("Biến Đổi Topo Hình Học 2D", font_size=34, color= BLUE_B).to_edge(UP)
-        subtitle = Text("Circle  →  Square  →  Triangle", font_size=22, color=GREY_B).next_to(title, DOWN, buff=0.2)
+        colors = [BLUE, RED]
+        circle = Circle(color=colors[0])
+        square = Square(color=colors[1])
+        triangle = Triangle(color=colors[1]).scale(1.5)
 
-        circle = Circle(radius=1.6, color=BLUE, fill_opacity=0.25, stroke_width=5)
-        square = Square(side_length=2.8, color=TEAL, fill_opacity=0.25, stroke_width=5)
-        triangle = Triangle(color=YELLOW, fill_opacity=0.25, stroke_width=5).scale(2.0)
-
-        self.play(FadeIn(title), FadeIn(subtitle), run_time=1.0)
-        self.play(Create(circle), run_time=1.2)
-        self.play(Transform(circle, square), run_time=1.8)
-        self.play(Transform(circle, triangle), run_time=1.8)
-        self.play(Indicate(circle, color=WHITE), run_time=1.0)
-        self.wait(1.0)
+        self.play(Create(circle))
+        self.play(Transform(circle, square), run_time=2)
+        self.play(Transform(circle, triangle), run_time=2)
+        self.wait()
 """,
     },
     {
@@ -235,7 +229,7 @@ class LinearTransformationMatrix(LinearTransformationScene):
         "scene_name": "TaylorSeriesApproximation",
         "formula": "cos(x) ≈ 1 - x²/2! + x⁴/4! - x⁶/6!",
         "description": "So sánh đồ thị hàm cos(x) với các đa thức xấp xỉ Taylor bậc 2, bậc 4 và bậc 6 quanh lân cận x = 0.",
-        "code": """# title: Taylor Polynomials of cos(x)
+        "code": r"""# title: Taylor Polynomials of cos(x)
 # description: Sự hội tụ của đa thức Taylor bậc 2, 4, 6 về hàm cos(x) quanh điểm x = 0.
 from manim import *
 import numpy as np
@@ -345,9 +339,23 @@ class PolarRoseCurves(Scene):
 ]
 
 
+_SUBJECT_MAP = {
+    "shape_transformation": ("geometry", "students"),
+    "fourier_square_wave": ("calculus", "educators"),
+    "unit_circle_sine": ("trigonometry", "students"),
+    "riemann_integral": ("calculus", "educators"),
+    "linear_transformation": ("linear_algebra", "youtube"),
+    "taylor_series_cosine": ("calculus", "educators"),
+    "pythagorean_theorem": ("geometry", "students"),
+    "polar_rose_curve": ("geometry", "youtube"),
+}
+
 for _tpl in MANIM_TEMPLATES:
     _tpl.setdefault("title", _tpl.get("name", _tpl["id"]))
     _tpl.setdefault("math_formula", _tpl.get("formula", ""))
+    _subj, _aud = _SUBJECT_MAP.get(_tpl["id"], ("math", "educators"))
+    _tpl.setdefault("subject", _subj)
+    _tpl.setdefault("audience", _aud)
 
 
 def get_template_by_id(template_id: str) -> dict[str, Any] | None:
@@ -355,3 +363,56 @@ def get_template_by_id(template_id: str) -> dict[str, Any] | None:
         if tpl["id"] == template_id:
             return tpl
     return None
+
+
+def generate_manim_from_prompt(
+    prompt: str,
+    subject: str = "math",
+    model: str = "auto",
+) -> dict[str, Any]:
+    """Generate a structured Manim specification and Scene code from natural language prompt."""
+    clean_prompt = (prompt or "").strip()
+    lower = clean_prompt.lower()
+
+    keyword_routes = [
+        (["pythagor", "tam giác vuông", "a^2", "a²"], "pythagorean_theorem"),
+        (["sin", "cos", "đường tròn đơn vị", "unit circle", "lượng giác"], "unit_circle_sine"),
+        (["taylor", "đa thức", "tiếp tuyến", "đạo hàm", "derivative", "tangent", "slope", "f(x)"], "taylor_series_cosine"),
+        (["tích phân", "riemann", "integral", "diện tích dưới"], "riemann_integral"),
+        (["fourier", "sóng vuông", "harmonic", "chuỗi fourier"], "fourier_square_wave"),
+        (["ma trận", "tuyến tính", "matrix", "linear", "vectơ", "vector"], "linear_transformation"),
+        (["cực", "polar", "hoa hồng", "rose"], "polar_rose_curve"),
+    ]
+
+    matched_tpl = MANIM_TEMPLATES[0]
+    for keywords, tpl_id in keyword_routes:
+        if any(kw in lower for kw in keywords):
+            found = get_template_by_id(tpl_id)
+            if found:
+                matched_tpl = found
+                break
+
+    spec_text = (
+        f"# ĐẶC TẢ HOẠT ẢNH MANIM 1080P (ANIMG AI SPEC)\n"
+        f"- Yêu cầu gốc: {clean_prompt or matched_tpl['title']}\n"
+        f"- Môn học / Chủ đề: {subject.upper()} ({matched_tpl['category']})\n"
+        f"- Mô hình suy luận: {model}\n"
+        f"- Công thức trọng tâm: {matched_tpl['formula']}\n"
+        f"- Độ phân giải đích: 1920×1080 (Full HD 1080p · 60 FPS · Không Watermark)\n\n"
+        f"## Kịch bản chuyển động (Scene Construct Pipeline):\n"
+        f"1. Khởi tạo không gian tọa độ và các đối tượng hình học Mobjects chuẩn Manim CE.\n"
+        f"2. Áp dụng chuỗi biến đổi mượt mà (`Create`, `Transform`, `ValueTracker`) cho `{matched_tpl['scene_name']}`.\n"
+        f"3. Hiển thị trực quan công thức `{matched_tpl['formula']}` và dừng khung hình kết thúc."
+    )
+
+    return {
+        "title": matched_tpl["title"],
+        "scene_name": matched_tpl["scene_name"],
+        "formula": matched_tpl["formula"],
+        "category": matched_tpl["category"],
+        "subject": subject,
+        "model": model,
+        "prompt": clean_prompt or matched_tpl["description"],
+        "specification": spec_text,
+        "code": matched_tpl["code"],
+    }

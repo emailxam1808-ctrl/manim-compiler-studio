@@ -1,13 +1,121 @@
 /**
- * Manim Strict Compiler Studio — Frontend Application Controller
- * Combines features reverse-engineered from animg.app/playground & manim.varunrao.com/editor
+ * AnimG 1080p Studio — Frontend Controller
+ * Complete reconstruction of https://animg.app/vi/playground + Creator + Library + Saved 1080p
+ * Zero paywalls, unlimited 1080p rendering, strict Manim compiler integration.
  */
 
 (() => {
+  const I18N = {
+    vi: {
+      "nav.playground": "Sân chơi",
+      "nav.creator": "Tạo",
+      "nav.library": "Thư viện",
+      "nav.examples": "Ví dụ",
+      "nav.support": "Hỗ trợ",
+      "nav.howItWorks": "AnimG hoạt động thế nào",
+      "nav.animationExamples": "Ví dụ",
+      "nav.manimDocs": "Tài liệu Manim",
+      "common.myAnimations": "Tác phẩm của tôi",
+      "common.code": "Mã",
+      "common.copyCode": "Sao chép mã",
+      "common.copied": "Đã sao chép",
+      "common.render": "Kết xuất",
+      "common.rendering": "Đang render…",
+      "common.renderingAnimation": "Đang xử lý…",
+      "common.renderingTakeMoment": "Đang kết xuất video hoạt ảnh chuẩn 1080p (1920×1080)…",
+      "common.createAnimationCtaTitle": "Tạo animation với AnimG AI",
+      "common.createAnimationCtaButton": "Tạo ngay",
+      "playground.preview": "Xem trước",
+      "playground.noSceneDetected": "Không tìm thấy cảnh",
+      "playground.badgePro": "Pro",
+      "playground.title": "Viết và chạy Manim online",
+      "playground.subtitle":
+        "Chỉnh sửa, biên dịch và chạy mã Manim online. Dùng playground Manim trên trình duyệt để thử scene, tinh chỉnh hoạt ảnh và render chuẩn 1080p mà không cần cài đặt cục bộ.",
+      "playground.unlimitedRenders": "Render không giới hạn",
+      "playground.renderFailed": "Kết xuất thất bại",
+      "playground.renderQuality": "Chất lượng",
+      "playground.noVideoYet": "Video sẽ hiện sau khi render",
+      "playground.fixWithAI": "Sửa bằng AI",
+      "playground.fixingWithAI": "Đang sửa mã...",
+      "playground.quickTips": "Mẹo nhanh",
+      "playground.tip1Title": "Viết mã Manim",
+      "playground.tip1Desc":
+        "Định nghĩa lớp Scene kế thừa từ Scene và triển khai phương thức construct.",
+      "playground.tip2Title": "Kết xuất animation",
+      "playground.tip2Desc":
+        "Chọn chế độ tốc độ và nhấn Kết xuất trong editor để biên dịch và xuất video chuẩn 1080p sắc nét.",
+      "playground.tip3Title": "Lặp nhanh",
+      "playground.tip3Desc":
+        "Sửa mã và kết xuất lại để xem các cập nhật của bạn. Mọi video 1080p được lưu tự động vào máy.",
+      "creator.chatEmptyTitle": "Tạo hoạt ảnh Manim từ mô tả văn bản",
+      "creator.chatEmptySubtitle":
+        "Mô tả rõ hình dạng, chuyển động và toán học trong ô bên dưới. Hệ thống sẽ tạo Đặc tả (Specification), sinh mã Manim chuẩn xác và kết xuất video 1080p.",
+      "creator.chatEmptyExamplesLabel": "Thử ví dụ:",
+      "library.featuredBadge": "Thư viện nổi bật",
+      "library.title": "Duyệt ví dụ hoạt ảnh toán học có thể tái sử dụng",
+      "library.subtitle":
+        "Khám phá thư viện tuyển chọn gồm ví dụ hoạt ảnh Manim, chứng minh trực quan, hoạt ảnh đồ thị và cảnh toán học chuẩn 1080p sẵn sàng mở ngay trong Sân chơi.",
+    },
+    en: {
+      "nav.playground": "Playground",
+      "nav.creator": "Creator",
+      "nav.library": "Library",
+      "nav.examples": "Examples",
+      "nav.support": "Support",
+      "nav.howItWorks": "How AnimG Works",
+      "nav.animationExamples": "Animation Examples",
+      "nav.manimDocs": "Manim Docs",
+      "common.myAnimations": "My Animations",
+      "common.code": "Code",
+      "common.copyCode": "Copy Code",
+      "common.copied": "Copied!",
+      "common.render": "Render",
+      "common.rendering": "Rendering…",
+      "common.renderingAnimation": "Processing…",
+      "common.renderingTakeMoment": "Rendering your 1080p (1920×1080) mathematical animation…",
+      "common.createAnimationCtaTitle": "Create animation with AnimG AI",
+      "common.createAnimationCtaButton": "Create now",
+      "playground.preview": "Preview",
+      "playground.noSceneDetected": "No scene detected",
+      "playground.badgePro": "Pro",
+      "playground.title": "Write and Run Manim Online",
+      "playground.subtitle":
+        "Edit, compile, and run Manim code online. Use the browser Manim playground to test scenes, refine animations, and render in crisp 1080p with zero limits.",
+      "playground.unlimitedRenders": "Unlimited 1080p renders",
+      "playground.renderFailed": "Render failed",
+      "playground.renderQuality": "Quality",
+      "playground.noVideoYet": "Video will appear after rendering",
+      "playground.fixWithAI": "Fix with AI",
+      "playground.fixingWithAI": "Fixing code...",
+      "playground.quickTips": "Quick Tips",
+      "playground.tip1Title": "Write Manim Code",
+      "playground.tip1Desc":
+        "Define a Scene subclass inheriting from Scene and implement the construct method.",
+      "playground.tip2Title": "Render Animation",
+      "playground.tip2Desc":
+        "Select a 1080p frame rate mode and click Render in the editor to compile and output Full HD video.",
+      "playground.tip3Title": "Iterate Quickly",
+      "playground.tip3Desc":
+        "Edit code and re-render to see updates. Every 1080p render is automatically saved to your computer.",
+      "creator.chatEmptyTitle": "Create Manim Animations from Text Prompts",
+      "creator.chatEmptySubtitle":
+        "Describe the shapes, motion, and mathematics clearly below. AnimG will generate the Specification, write strict Manim code, and render in 1080p.",
+      "creator.chatEmptyExamplesLabel": "Try an example:",
+      "library.featuredBadge": "Featured Library",
+      "library.title": "Browse Reusable Mathematical Animation Examples",
+      "library.subtitle":
+        "Explore a curated library of Manim animation examples, visual proofs, graph animations, and reusable 1080p math scenes.",
+    },
+  };
+
   const state = {
+    locale: "vi",
+    activeView: "playground",
+    mobileTab: "code",
     templates: [],
+    savedAnimations: [],
     currentTemplateId: "shape_transformation",
-    quality: "low",
+    quality: "high", // Default 1080p 60fps
     selectedScene: "",
     diagnostics: [],
     symbols: [],
@@ -17,43 +125,54 @@
     activeHighlightLines: new Set(),
     isCompiling: false,
     checkDebounceTimer: null,
+    generatedCreatorItem: null,
   };
 
-  // DOM References
   const el = {
-    compilerEngineBadge: document.getElementById("compilerEngineBadge"),
-    compilerModeBadge: document.getElementById("compilerModeBadge"),
-    templateSelect: document.getElementById("templateSelect"),
+    brandHomeLink: document.getElementById("brandHomeLink"),
+    navItems: Array.from(document.querySelectorAll(".nav-item[data-view]")),
+    views: {
+      playground: document.getElementById("view-playground"),
+      creator: document.getElementById("view-creator"),
+      library: document.getElementById("view-library"),
+      saved: document.getElementById("view-saved"),
+    },
+    btnSupportMenu: document.getElementById("btnSupportMenu"),
+    supportDropdownWrap: document.getElementById("supportDropdownWrap"),
+    supportDropdownMenu: document.getElementById("supportDropdownMenu"),
+    btnOpenHowItWorks: document.getElementById("btnOpenHowItWorks"),
+    howItWorksModal: document.getElementById("howItWorksModal"),
+    btnCloseHowModal: document.getElementById("btnCloseHowModal"),
+    engineStatusText: document.getElementById("engineStatusText"),
+    btnToggleLang: document.getElementById("btnToggleLang"),
+    langFlag: document.getElementById("langFlag"),
+    langLabel: document.getElementById("langLabel"),
+    savedCountBadge: document.getElementById("savedCountBadge"),
+    mobileTabBtns: Array.from(document.querySelectorAll(".mobile-tab-btn")),
+    codePanel: document.getElementById("playground-code-panel"),
+    previewPanel: document.getElementById("playground-preview-panel"),
+    sceneHeaderTitle: document.getElementById("sceneHeaderTitle"),
     sceneSelect: document.getElementById("sceneSelect"),
+    templateSelect: document.getElementById("templateSelect"),
     qualityBtns: Array.from(document.querySelectorAll(".quality-btn")),
-    btnCheckAst: document.getElementById("btnCheckAst"),
+    btnCopyCode: document.getElementById("btnCopyCode"),
+    copyCodeLabel: document.getElementById("copyCodeLabel"),
     btnAutoFix: document.getElementById("btnAutoFix"),
     btnCompileRender: document.getElementById("btnCompileRender"),
     compileSpinner: document.getElementById("compileSpinner"),
+    compilePlayIcon: document.getElementById("compilePlayIcon"),
     compileBtnLabel: document.getElementById("compileBtnLabel"),
-    pipelineSummaryText: document.getElementById("pipelineSummaryText"),
-    sceneHeaderTitle: document.getElementById("sceneHeaderTitle"),
-    formulaBadge: document.getElementById("formulaBadge"),
-    chkFollowPlayback: document.getElementById("chkFollowPlayback"),
-    btnDownloadPy: document.getElementById("btnDownloadPy"),
     lineGutter: document.getElementById("lineGutter"),
     codeEditor: document.getElementById("codeEditor"),
     cursorPosText: document.getElementById("cursorPosText"),
     astQuickStats: document.getElementById("astQuickStats"),
-    renderStatusBadge: document.getElementById("renderStatusBadge"),
-    btnCapturePng: document.getElementById("btnCapturePng"),
-    btnDownloadMp4: document.getElementById("btnDownloadMp4"),
-    manimVideo: document.getElementById("manimVideo"),
-    videoEmptyState: document.getElementById("videoEmptyState"),
-    videoRenderingOverlay: document.getElementById("videoRenderingOverlay"),
-    renderingPhaseTitle: document.getElementById("renderingPhaseTitle"),
-    renderingPhaseSubtitle: document.getElementById("renderingPhaseSubtitle"),
-    videoErrorOverlay: document.getElementById("videoErrorOverlay"),
-    errorOverlayTitle: document.getElementById("errorOverlayTitle"),
-    errorOverlayMessage: document.getElementById("errorOverlayMessage"),
-    btnOverlayAutoFix: document.getElementById("btnOverlayAutoFix"),
-    activeBeatIndicator: document.getElementById("activeBeatIndicator"),
-    timelineBeatsBar: document.getElementById("timelineBeatsBar"),
+    formulaBadge: document.getElementById("formulaBadge"),
+    chkFollowPlayback: document.getElementById("chkFollowPlayback"),
+    btnCheckAst: document.getElementById("btnCheckAst"),
+    btnDownloadPy: document.getElementById("btnDownloadPy"),
+    btnToggleInspector: document.getElementById("btnToggleInspector"),
+    btnCloseInspector: document.getElementById("btnCloseInspector"),
+    inspectorDrawer: document.getElementById("inspectorDrawer"),
     dockTabs: Array.from(document.querySelectorAll(".dock-tab")),
     dockPanels: {
       diagnostics: document.getElementById("panel-diagnostics"),
@@ -70,18 +189,46 @@
     loweredCodeOutput: document.getElementById("loweredCodeOutput"),
     btnCopyLogs: document.getElementById("btnCopyLogs"),
     jobsTableBody: document.getElementById("jobsTableBody"),
+    manimVideo: document.getElementById("manimVideo"),
+    videoEmptyState: document.getElementById("videoEmptyState"),
+    videoRenderingOverlay: document.getElementById("videoRenderingOverlay"),
+    renderingPhaseTitle: document.getElementById("renderingPhaseTitle"),
+    renderingPhaseSubtitle: document.getElementById("renderingPhaseSubtitle"),
+    videoErrorOverlay: document.getElementById("videoErrorOverlay"),
+    errorOverlayTitle: document.getElementById("errorOverlayTitle"),
+    errorOverlayMessage: document.getElementById("errorOverlayMessage"),
+    btnOverlayAutoFix: document.getElementById("btnOverlayAutoFix"),
+    renderStatusBadge: document.getElementById("renderStatusBadge"),
+    pipelineSummaryText: document.getElementById("pipelineSummaryText"),
+    btnCapturePng: document.getElementById("btnCapturePng"),
+    btnDownloadMp4: document.getElementById("btnDownloadMp4"),
+    activeBeatIndicator: document.getElementById("activeBeatIndicator"),
+    timelineBeatsBar: document.getElementById("timelineBeatsBar"),
+    btnOpenCreatorFromCta: document.getElementById("btnOpenCreatorFromCta"),
+    creatorSubjectSelect: document.getElementById("creatorSubjectSelect"),
+    creatorModelSelect: document.getElementById("creatorModelSelect"),
+    creatorPromptInput: document.getElementById("creatorPromptInput"),
+    btnGenerateFromPrompt: document.getElementById("btnGenerateFromPrompt"),
+    promptChips: Array.from(document.querySelectorAll(".prompt-chip")),
+    creatorResultBox: document.getElementById("creatorResultBox"),
+    creatorResultTitle: document.getElementById("creatorResultTitle"),
+    creatorResultFormula: document.getElementById("creatorResultFormula"),
+    creatorSpecOutput: document.getElementById("creatorSpecOutput"),
+    creatorCodeOutput: document.getElementById("creatorCodeOutput"),
+    btnApproveAndOpenPlayground: document.getElementById("btnApproveAndOpenPlayground"),
+    librarySubjectFilter: document.getElementById("librarySubjectFilter"),
+    libraryAudienceFilter: document.getElementById("libraryAudienceFilter"),
+    libraryCardsGrid: document.getElementById("libraryCardsGrid"),
+    savedDirPathCode: document.getElementById("savedDirPathCode"),
+    savedAnimationsGrid: document.getElementById("savedAnimationsGrid"),
     screenshotCanvas: document.getElementById("screenshotCanvas"),
   };
 
-  const STAGE_IDS = [
-    "lexical_ast",
-    "semantic_sandbox",
-    "ir_lowering",
-    "manim_render",
-    "artifact_mux",
-  ];
+  function t(key) {
+    const dict = I18N[state.locale] || I18N.vi;
+    return dict[key] || I18N.vi[key] || key;
+  }
 
-  // Utility: Escape HTML
   function escapeHtml(str) {
     return String(str ?? "")
       .replace(/&/g, "&amp;")
@@ -90,7 +237,62 @@
       .replace(/"/g, "&quot;");
   }
 
-  // Update Line Gutter with Diagnostics & Active Playback Line Sync
+  function applyLocale() {
+    document.documentElement.lang = state.locale;
+    el.langFlag.textContent = state.locale === "vi" ? "🇻🇳" : "🇺🇸";
+    el.langLabel.textContent = state.locale === "vi" ? "Tiếng Việt" : "English";
+    document.querySelectorAll("[data-i18n]").forEach((node) => {
+      const key = node.getAttribute("data-i18n");
+      if (key) node.textContent = t(key);
+    });
+  }
+
+  // Switch Top-Level View (Playground, Creator, Library/Examples, Saved 1080p)
+  function switchView(viewName) {
+    const targetView = viewName === "examples" ? "library" : viewName;
+    state.activeView = targetView;
+
+    el.navItems.forEach((btn) => {
+      btn.classList.toggle("active", btn.getAttribute("data-view") === viewName);
+    });
+
+    Object.entries(el.views).forEach(([key, panel]) => {
+      if (panel) panel.classList.toggle("active", key === targetView);
+    });
+
+    if (targetView === "library") {
+      renderLibraryCatalog();
+    } else if (targetView === "saved") {
+      refreshSavedAnimations();
+    }
+  }
+
+  function switchMobileTab(tab) {
+    state.mobileTab = tab;
+    el.mobileTabBtns.forEach((btn) => {
+      const isSelected = btn.getAttribute("data-mobile-tab") === tab;
+      btn.classList.toggle("active", isSelected);
+      btn.setAttribute("aria-selected", String(isSelected));
+    });
+    if (tab === "code") {
+      el.codePanel.classList.remove("mobile-hidden");
+      el.previewPanel.classList.add("mobile-hidden");
+    } else {
+      el.codePanel.classList.add("mobile-hidden");
+      el.previewPanel.classList.remove("mobile-hidden");
+    }
+  }
+
+  // Exact AnimG Regex Scene Detection + Line Gutter
+  function detectSceneFromRegex(code) {
+    try {
+      const m = String(code || "").match(/class\s+(\w+)\s*\([^)]*\bScene\b[^)]*\)/);
+      return m && m[1] ? m[1] : null;
+    } catch {
+      return null;
+    }
+  }
+
   function renderLineGutter() {
     const code = el.codeEditor.value || "";
     const lines = code.split("\n");
@@ -110,7 +312,7 @@
       const isPlayActive = state.activeHighlightLines.has(i);
       const classes = ["gutter-line"];
       let marker = "";
-      let title = `Line ${i}`;
+      let title = `Dòng ${i}`;
 
       if (diag) {
         if (diag.severity === "error") {
@@ -146,7 +348,7 @@
     const lines = textUpToCursor.split("\n");
     const ln = lines.length;
     const col = lines[lines.length - 1].length + 1;
-    el.cursorPosText.textContent = `Ln ${ln}, Col ${col}`;
+    el.cursorPosText.textContent = `Dòng ${ln}, Cột ${col}`;
   }
 
   function jumpToLine(lineNumber) {
@@ -158,48 +360,20 @@
     }
     el.codeEditor.focus();
     el.codeEditor.setSelectionRange(charOffset, charOffset + lines[targetIdx].length);
-    const lineHeight = 21;
+    const lineHeight = 22;
     el.codeEditor.scrollTop = Math.max(0, (targetIdx - 4) * lineHeight);
     el.lineGutter.scrollTop = el.codeEditor.scrollTop;
     updateCursorStatus();
   }
 
-  // Update 5-Phase Pipeline Ribbon
-  function updatePipelineRibbon(stages, statusText) {
-    const stageMap = new Map((stages || []).map((s) => [s.id, s]));
-    for (const id of STAGE_IDS) {
-      const node = document.getElementById(`stage-${id}`);
-      const timeNode = document.getElementById(`time-${id}`);
-      if (!node || !timeNode) continue;
-      node.classList.remove("passed", "failed", "running");
-      const st = stageMap.get(id);
-      if (!st) {
-        timeNode.textContent = "—";
-        continue;
-      }
-      if (st.status === "passed") {
-        node.classList.add("passed");
-        timeNode.textContent = `${st.duration_ms.toFixed(1)} ms`;
-      } else if (st.status === "failed") {
-        node.classList.add("failed");
-        timeNode.textContent = `FAIL (${st.duration_ms.toFixed(1)} ms)`;
-      } else if (st.status === "running") {
-        node.classList.add("running");
-        timeNode.textContent = "Running...";
-      } else {
-        timeNode.textContent = st.detail || "Skipped";
-      }
-    }
-    if (statusText) {
-      el.pipelineSummaryText.textContent = statusText;
-    }
-  }
-
-  // Update Scene Dropdown from AST
   function updateSceneSelector(availableScenes, currentScene) {
-    const scenes = availableScenes || [];
+    const regexScene = detectSceneFromRegex(el.codeEditor.value);
+    const detected = currentScene || regexScene || (availableScenes && availableScenes[0]) || null;
+    el.sceneHeaderTitle.textContent = detected || t("playground.noSceneDetected");
+
+    const scenes = availableScenes || (detected ? [detected] : []);
     const prev = state.selectedScene;
-    el.sceneSelect.innerHTML = `<option value="">Auto (${escapeHtml(currentScene || scenes[0] || "Scene")})</option>`;
+    el.sceneSelect.innerHTML = `<option value="">Auto: ${escapeHtml(detected || "Scene")}</option>`;
     for (const sc of scenes) {
       const opt = document.createElement("option");
       opt.value = sc;
@@ -207,22 +381,18 @@
       if (sc === prev) opt.selected = true;
       el.sceneSelect.appendChild(opt);
     }
-    el.sceneHeaderTitle.textContent = currentScene || scenes[0] || "UnresolvedScene";
   }
 
-  // Render Diagnostics Panel
   function renderDiagnosticsPanel() {
     const diags = state.diagnostics || [];
-    const errCount = diags.filter((d) => d.severity === "error").length;
-    const warnCount = diags.filter((d) => d.severity === "warning").length;
     el.diagCountBadge.textContent = String(diags.length);
 
     if (diags.length === 0) {
       el.diagnosticsList.innerHTML =
-        `<div class="diag-item severity-info">` +
-          `<div class="diag-main">` +
-            `<div class="diag-header"><span class="diag-code">PASS</span><span>0 Errors, 0 Warnings — Mã nguồn tuân thủ hoàn toàn quy tắc Manim Strict Compiler</span></div>` +
-            `<div class="diag-suggestion">Tất cả kiểm tra cú pháp AST, Sandbox bảo mật và ngữ nghĩa Scene đều hợp lệ.</div>` +
+        `<div class="diag-item">` +
+          `<div>` +
+            `<strong><span class="diag-code">PASS</span>0 Lỗi, 0 Cảnh báo — Mã nguồn hợp lệ 100%</strong>` +
+            `<p style="font-size:12px;color:#4B5E69;margin-top:2px;">Đạt toàn bộ quy tắc cú pháp AST, Sandbox bảo mật và ngữ nghĩa Manim Community.</p>` +
           `</div>` +
         `</div>`;
       return;
@@ -233,19 +403,13 @@
         const sevClass = `severity-${d.severity || "error"}`;
         return (
           `<div class="diag-item ${sevClass}" data-line="${d.line || 1}">` +
-            `<div class="diag-main">` +
-              `<div class="diag-header">` +
-                `<span class="diag-code">${escapeHtml(d.code)}</span>` +
-                `<span>${escapeHtml(d.title)} — ${escapeHtml(d.message)}</span>` +
-              `</div>` +
-              (d.source_line
-                ? `<pre class="mono" style="font-size:11px;color:#cbd5e1;margin-top:2px;">${escapeHtml(d.source_line)}\n${escapeHtml(d.pointer || "")}</pre>`
-                : "") +
+            `<div>` +
+              `<div><span class="diag-code">${escapeHtml(d.code)}</span><strong>${escapeHtml(d.title)}</strong> — ${escapeHtml(d.message)}</div>` +
               (d.suggestion
-                ? `<div class="diag-suggestion">💡 Gợi ý sửa: ${escapeHtml(d.suggestion)}</div>`
+                ? `<div style="font-size:12px;color:#4B5E69;margin-top:3px;">💡 Gợi ý: ${escapeHtml(d.suggestion)}</div>`
                 : "") +
             `</div>` +
-            `<div class="mono" style="font-size:11px;color:#94a3b8;white-space:nowrap;">Ln ${d.line}:${d.column}</div>` +
+            `<span class="mono" style="font-size:11.5px;white-space:nowrap;">Dòng ${d.line}:${d.column}</span>` +
           `</div>`
         );
       })
@@ -253,35 +417,28 @@
 
     el.diagnosticsList.querySelectorAll(".diag-item[data-line]").forEach((node) => {
       node.addEventListener("click", () => {
-        const ln = Number(node.getAttribute("data-line") || "1");
-        jumpToLine(ln);
+        jumpToLine(Number(node.getAttribute("data-line") || "1"));
       });
     });
-
-    if (errCount > 0) {
-      switchDockTab("diagnostics");
-    }
   }
 
-  // Render AST & Symbol Table Panel
   function renderSymbolsPanel() {
     const symbols = state.symbols || [];
     el.symbolCountBadge.textContent = String(symbols.length);
     if (symbols.length === 0) {
-      el.symbolsTableBody.innerHTML = `<tr><td colspan="6" style="color:#64748b;">Chưa có bảng ký hiệu AST.</td></tr>`;
+      el.symbolsTableBody.innerHTML = `<tr><td colspan="6" style="color:#7A8C96;">Chưa có bảng ký hiệu AST.</td></tr>`;
       return;
     }
-
     el.symbolsTableBody.innerHTML = symbols
       .map(
         (s) =>
           `<tr class="symbol-row" data-line="${s.line || 1}" style="cursor:pointer;">` +
-            `<td class="mono" style="color:#22d3ee;font-weight:600;">${escapeHtml(s.name)}</td>` +
-            `<td><span class="badge badge-slate">${escapeHtml(s.kind)}</span></td>` +
-            `<td class="mono" style="color:#a5b4fc;">${escapeHtml(s.type_name)}</td>` +
+            `<td class="mono" style="color:#00684A;font-weight:700;">${escapeHtml(s.name)}</td>` +
+            `<td>${escapeHtml(s.kind)}</td>` +
+            `<td class="mono">${escapeHtml(s.type_name)}</td>` +
             `<td class="mono">${escapeHtml(s.scope)}</td>` +
-            `<td class="mono">Ln ${s.line}:${s.column}</td>` +
-            `<td class="mono" style="color:#94a3b8;max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(s.details)}</td>` +
+            `<td class="mono">Dòng ${s.line}:${s.column}</td>` +
+            `<td class="mono" style="color:#4B5E69;">${escapeHtml(s.details)}</td>` +
           `</tr>`
       )
       .join("");
@@ -293,19 +450,16 @@
     });
   }
 
-  // Render Source Execution Timeline Bar
   function renderTimelineBeats() {
     const beats = state.timeline || [];
     if (beats.length === 0) {
-      el.timelineBeatsBar.innerHTML =
-        `<div class="timeline-empty">Chưa có mốc thời gian hoạt hình (self.play / self.wait).</div>`;
+      el.timelineBeatsBar.innerHTML = `<span style="font-size:12px;color:#7A8C96;">Chưa có nhịp hoạt hình self.play / self.wait.</span>`;
       return;
     }
-
     el.timelineBeatsBar.innerHTML = beats
       .map((b, idx) => {
         const isActive = idx === state.activeBeatIndex;
-        const timeRange =
+        const rangeStr =
           b.duration > 0
             ? `${b.start_time.toFixed(1)}s → ${b.end_time.toFixed(1)}s`
             : `@ ${b.start_time.toFixed(1)}s`;
@@ -313,10 +467,10 @@
           `<button type="button" class="beat-chip ${isActive ? "active" : ""}" data-beat-idx="${idx}" title="${escapeHtml(b.code_snippet)}">` +
             `<div class="beat-chip-top">` +
               `<span>#${b.index} ${escapeHtml(b.kind.toUpperCase())}</span>` +
-              `<span class="beat-chip-line">Ln ${b.line_start}</span>` +
+              `<span class="beat-chip-line">Dòng ${b.line_start}</span>` +
             `</div>` +
             `<div class="beat-chip-bottom">${escapeHtml(b.label)}</div>` +
-            `<div class="beat-chip-bottom" style="color:#38bdf8;">${escapeHtml(timeRange)}</div>` +
+            `<div class="beat-chip-bottom" style="color:#00684A;font-weight:600;">${escapeHtml(rangeStr)}</div>` +
           `</button>`
         );
       })
@@ -349,10 +503,10 @@
         state.activeHighlightLines.add(ln);
       }
       const curT = el.manimVideo.currentTime || beat.start_time;
-      el.activeBeatIndicator.textContent = `t = ${curT.toFixed(2)}s · Beat #${beat.index} (Ln ${beat.line_start}): ${beat.label}`;
+      el.activeBeatIndicator.textContent = `t = ${curT.toFixed(2)}s · Nhịp #${beat.index} (Dòng ${beat.line_start})`;
     } else {
       const curT = el.manimVideo.currentTime || 0;
-      el.activeBeatIndicator.textContent = `t = ${curT.toFixed(2)}s · Idle`;
+      el.activeBeatIndicator.textContent = `t = ${curT.toFixed(2)}s`;
     }
 
     el.timelineBeatsBar.querySelectorAll(".beat-chip").forEach((chip, idx) => {
@@ -361,16 +515,15 @@
     renderLineGutter();
   }
 
-  // Sync Video Time -> Source Line
   function handleVideoTimeUpdate() {
     if (!el.chkFollowPlayback.checked) return;
-    const t = el.manimVideo.currentTime || 0;
+    const tNow = el.manimVideo.currentTime || 0;
     const beats = state.timeline || [];
     let matchedIdx = -1;
 
     for (let i = 0; i < beats.length; i++) {
       const b = beats[i];
-      if (b.duration > 0 && t >= b.start_time - 0.03 && t <= b.end_time + 0.05) {
+      if (b.duration > 0 && tNow >= b.start_time - 0.03 && tNow <= b.end_time + 0.05) {
         matchedIdx = i;
         break;
       }
@@ -380,13 +533,12 @@
       setActiveBeat(matchedIdx);
     } else if (matchedIdx >= 0) {
       const b = beats[matchedIdx];
-      el.activeBeatIndicator.textContent = `t = ${t.toFixed(2)}s · Beat #${b.index} (Ln ${b.line_start}): ${b.label}`;
+      el.activeBeatIndicator.textContent = `t = ${tNow.toFixed(2)}s · Nhịp #${b.index} (Dòng ${b.line_start})`;
     } else {
-      el.activeBeatIndicator.textContent = `t = ${t.toFixed(2)}s`;
+      el.activeBeatIndicator.textContent = `t = ${tNow.toFixed(2)}s`;
     }
   }
 
-  // Apply Analysis / Compilation Payload to UI
   function applyCompilerResponse(res, isFullRender = false) {
     state.diagnostics = res.diagnostics || [];
     state.symbols = res.symbols || [];
@@ -396,44 +548,41 @@
     updateSceneSelector(res.available_scenes || [], res.scene_name);
 
     const astSum = res.ast_summary || {};
-    el.astQuickStats.textContent = `AST: ${astSum.total_ast_nodes || 0} nodes | Beats: ${state.timeline.length} | Est: ${(res.estimated_video_seconds || 0).toFixed(1)}s`;
+    const errCount = state.diagnostics.filter((d) => d.severity === "error").length;
+    el.astQuickStats.textContent =
+      errCount > 0
+        ? `AST: ${errCount} lỗi`
+        : `AST: ${astSum.total_ast_nodes || 0} nút · ${state.timeline.length} nhịp (~${(res.estimated_video_seconds || 0).toFixed(1)}s)`;
 
     if (res.lowered_code) {
       el.loweredCodeOutput.textContent = res.lowered_code;
     }
 
     const logLines = [];
-    logLines.push(`=== MANIM STRICT COMPILER REPORT (${res.status?.toUpperCase()}) ===`);
-    logLines.push(`Target Scene : ${res.scene_name || "None"}`);
-    logLines.push(`Quality      : ${res.quality || state.quality}`);
-    logLines.push(`Total Time   : ${res.total_duration_ms || 0} ms ${res.cache_hit ? "(Artifact Cache HIT)" : ""}`);
-    logLines.push("");
+    logLines.push(`=== ANIMG 1080P MANIM COMPILER (${res.status?.toUpperCase()}) ===`);
+    logLines.push(`Scene       : ${res.scene_name || "None"}`);
+    logLines.push(`Độ phân giải: 1920x1080 (Full HD 1080p)`);
+    logLines.push(`Thời gian   : ${res.total_duration_ms || 0} ms ${res.cache_hit ? "(Cache HIT ⚡)" : ""}`);
     for (const st of state.stages) {
       logLines.push(`[${st.status.toUpperCase()}] ${st.name} (${st.duration_ms} ms) — ${st.detail}`);
     }
-    if (res.compiler_stdout) {
-      logLines.push("\n--- Manim CE Stdout ---\n" + res.compiler_stdout);
-    }
-    if (res.compiler_stderr) {
-      logLines.push("\n--- Manim CE Stderr ---\n" + res.compiler_stderr);
-    }
+    if (res.compiler_stdout) logLines.push("\n" + res.compiler_stdout);
+    if (res.compiler_stderr) logLines.push("\n" + res.compiler_stderr);
     el.compilerLogOutput.textContent = logLines.join("\n");
 
-    const errCount = state.diagnostics.filter((d) => d.severity === "error").length;
-    const warnCount = state.diagnostics.filter((d) => d.severity === "warning").length;
-    const summaryLabel =
+    el.pipelineSummaryText.textContent =
       errCount > 0
-        ? `✗ ${errCount} Error(s), ${warnCount} Warning(s)`
-        : `✓ ${isFullRender ? "Compiled" : "AST Verified"} (${res.total_duration_ms} ms${res.cache_hit ? " · Cached" : ""})`;
+        ? `${errCount} lỗi cần sửa`
+        : isFullRender
+          ? `Đã xuất 1080p (${res.total_duration_ms} ms${res.cache_hit ? " · Cache" : ""})`
+          : `AST hợp lệ (${res.total_duration_ms} ms)`;
 
-    updatePipelineRibbon(state.stages, summaryLabel);
     renderDiagnosticsPanel();
     renderSymbolsPanel();
     renderTimelineBeats();
     renderLineGutter();
   }
 
-  // Phase 1-3 Fast Check
   async function runAstCheck() {
     try {
       const resp = await fetch("/api/compile/check", {
@@ -454,22 +603,26 @@
     }
   }
 
-  // Phase 1-5 Full Compile & Render MP4
   async function runFullCompileAndRender() {
     if (state.isCompiling) return;
     state.isCompiling = true;
 
+    // On mobile screens, switch automatically to Preview tab just like AnimG
+    if (window.innerWidth < 1024) {
+      switchMobileTab("preview");
+    }
+
     el.btnCompileRender.disabled = true;
     el.compileSpinner.classList.remove("hidden");
-    el.compileBtnLabel.textContent = "Compiling...";
+    el.compilePlayIcon.classList.add("hidden");
+    el.compileBtnLabel.textContent = t("common.rendering");
+
     el.videoEmptyState.classList.add("hidden");
     el.videoErrorOverlay.classList.add("hidden");
     el.videoRenderingOverlay.classList.remove("hidden");
-    el.renderStatusBadge.className = "badge badge-cyan";
-    el.renderStatusBadge.textContent = "Đang biên dịch...";
 
     try {
-      const resp = await fetch("/api/compile/render", {
+      const resp = await fetch("/api/playground/render", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -480,68 +633,63 @@
       });
       const data = await resp.json();
       applyCompilerResponse(data, true);
-      await refreshJobsHistory();
+      await Promise.all([refreshJobsHistory(), refreshSavedAnimations()]);
 
       el.videoRenderingOverlay.classList.add("hidden");
 
       if (data.ok && data.video_url) {
-        const cacheBustedUrl = `${data.video_url}?t=${Date.now()}`;
+        const cacheBustedUrl = `${data.video_url}?v=${Date.now()}`;
         el.manimVideo.src = cacheBustedUrl;
         el.manimVideo.load();
         el.manimVideo.play().catch(() => {});
 
+        const fpsLabel = state.quality === "high" ? "60fps" : "30fps";
+        el.renderStatusBadge.textContent = `1080p Full HD · 1920×1080 · ${fpsLabel}`;
         el.btnDownloadMp4.href = data.video_url;
-        el.btnDownloadMp4.download = `${data.scene_name || "manim_scene"}_${data.quality}.mp4`;
+        el.btnDownloadMp4.download = `${data.scene_name || "manim"}_1080p.mp4`;
         el.btnDownloadMp4.classList.remove("disabled-link");
         el.btnCapturePng.disabled = false;
-
-        el.renderStatusBadge.className = "badge badge-emerald";
-        el.renderStatusBadge.textContent = data.cache_hit
-          ? `Ready · Cached (${data.total_duration_ms} ms)`
-          : `Compiled (${(data.total_duration_ms / 1000).toFixed(2)}s)`;
       } else {
         el.videoErrorOverlay.classList.remove("hidden");
         const firstErr = (data.diagnostics || []).find((d) => d.severity === "error");
         el.errorOverlayTitle.textContent = firstErr
-          ? `[${firstErr.code}] ${firstErr.title} (Line ${firstErr.line})`
-          : "Manim Compilation Failed";
+          ? `[${firstErr.code}] ${firstErr.title} (Dòng ${firstErr.line})`
+          : t("playground.renderFailed");
 
         const detailLines = (data.diagnostics || [])
           .map(
             (d) =>
-              `[${d.code}] (${d.severity.toUpperCase()}) Line ${d.line}:${d.column} — ${d.message}` +
+              `[${d.code}] Dòng ${d.line}:${d.column} — ${d.message}` +
               (d.source_line ? `\n    ${d.source_line}\n    ${d.pointer || ""}` : "") +
-              (d.suggestion ? `\n    Suggestion: ${d.suggestion}` : "")
+              (d.suggestion ? `\n    💡 ${d.suggestion}` : "")
           )
           .join("\n\n");
         el.errorOverlayMessage.textContent =
-          detailLines || data.compiler_stderr || "Unknown compiler failure.";
-
-        el.renderStatusBadge.className = "badge badge-rose";
-        el.renderStatusBadge.textContent = "Lỗi biên dịch";
+          detailLines || data.error || data.compiler_stderr || "Render video thất bại.";
       }
     } catch (err) {
       el.videoRenderingOverlay.classList.add("hidden");
       el.videoErrorOverlay.classList.remove("hidden");
-      el.errorOverlayTitle.textContent = "Network / Compiler Server Error";
+      el.errorOverlayTitle.textContent = t("playground.renderFailed");
       el.errorOverlayMessage.textContent = String(err);
-      el.renderStatusBadge.className = "badge badge-rose";
-      el.renderStatusBadge.textContent = "Server Error";
     } finally {
       state.isCompiling = false;
       el.btnCompileRender.disabled = false;
       el.compileSpinner.classList.add("hidden");
-      el.compileBtnLabel.textContent = "Compile & Render MP4";
+      el.compilePlayIcon.classList.remove("hidden");
+      el.compileBtnLabel.textContent = t("common.render");
     }
   }
 
-  // Deterministic Compiler Auto-Fix
   async function runAutoFix() {
     try {
-      const resp = await fetch("/api/compile/fix", {
+      const resp = await fetch("/api/playground/fix-code", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code: el.codeEditor.value }),
+        body: JSON.stringify({
+          code: el.codeEditor.value,
+          error_message: el.errorOverlayMessage.textContent || "",
+        }),
       });
       const data = await resp.json();
       if (data.fixed_code && data.fixed_code !== el.codeEditor.value) {
@@ -549,12 +697,12 @@
       }
       el.videoErrorOverlay.classList.add("hidden");
       await runAstCheck();
+      await runFullCompileAndRender();
     } catch (err) {
       console.error("Auto-fix failed:", err);
     }
   }
 
-  // Fetch Compile Jobs History
   async function refreshJobsHistory() {
     try {
       const resp = await fetch("/api/jobs");
@@ -562,23 +710,21 @@
       const jobs = data.jobs || [];
       el.jobsCountBadge.textContent = String(jobs.length);
       if (jobs.length === 0) {
-        el.jobsTableBody.innerHTML = `<tr><td colspan="8" style="color:#64748b;">Chưa có phiên biên dịch nào.</td></tr>`;
+        el.jobsTableBody.innerHTML = `<tr><td colspan="7" style="color:#7A8C96;">Chưa có phiên kết xuất.</td></tr>`;
         return;
       }
       el.jobsTableBody.innerHTML = jobs
         .map((j) => {
-          const badgeClass = j.status === "compiled" ? "badge-emerald" : "badge-rose";
           const tStr = new Date((j.timestamp || 0) * 1000).toLocaleTimeString();
           return (
             `<tr>` +
               `<td class="mono">${escapeHtml(tStr)}</td>` +
-              `<td class="mono" style="color:#22d3ee;">${escapeHtml(j.job_id)}</td>` +
+              `<td class="mono" style="color:#00684A;font-weight:600;">${escapeHtml(j.job_id)}</td>` +
               `<td class="mono">${escapeHtml(j.scene_name)}</td>` +
-              `<td><span class="badge badge-slate">${escapeHtml(j.quality)}</span></td>` +
-              `<td><span class="badge ${badgeClass}">${escapeHtml(j.status)}</span></td>` +
-              `<td class="mono">${j.cache_hit ? "HIT ⚡" : "MISS"}</td>` +
+              `<td class="mono">${escapeHtml(j.resolution || "1920x1080")}</td>` +
+              `<td>${escapeHtml(j.status)}</td>` +
+              `<td class="mono">${j.cache_hit ? "HIT ⚡" : "RENDER"}</td>` +
               `<td class="mono">${j.duration_ms} ms</td>` +
-              `<td class="mono">${j.diagnostics_count}</td>` +
             `</tr>`
           );
         })
@@ -588,16 +734,138 @@
     }
   }
 
-  function switchDockTab(tabName) {
-    el.dockTabs.forEach((btn) => {
-      btn.classList.toggle("active", btn.getAttribute("data-tab") === tabName);
+  async function refreshSavedAnimations() {
+    try {
+      const resp = await fetch("/api/saved-animations");
+      const data = await resp.json();
+      state.savedAnimations = data.animations || [];
+      el.savedCountBadge.textContent = String(state.savedAnimations.length);
+      if (data.saved_dir && el.savedDirPathCode) {
+        el.savedDirPathCode.textContent = data.saved_dir;
+      }
+
+      if (state.savedAnimations.length === 0) {
+        el.savedAnimationsGrid.innerHTML =
+          `<div class="catalog-card">` +
+            `<p class="catalog-card-title">Chưa có video 1080p nào được lưu</p>` +
+            `<p class="catalog-card-desc">Hãy nhấn Kết xuất trong Sân chơi để tự động lưu video 1080p đầu tiên vào máy của bạn.</p>` +
+          `</div>`;
+        return;
+      }
+
+      el.savedAnimationsGrid.innerHTML = state.savedAnimations
+        .map(
+          (item, idx) =>
+            `<div class="catalog-card">` +
+              `<div>` +
+                `<div class="catalog-card-top">` +
+                  `<span class="badge-resolution">${escapeHtml(item.resolution || "1920x1080")} · ${escapeHtml(item.fps || 60)}fps</span>` +
+                  `<span class="mono" style="font-size:11.5px;color:#4B5E69;">${escapeHtml(item.created_at)}</span>` +
+                `</div>` +
+                `<h3 class="catalog-card-title">${escapeHtml(item.title || item.scene_name)}</h3>` +
+                `<p class="catalog-card-desc mono" style="font-size:11.5px;word-break:break-all;">📁 ${escapeHtml(item.saved_mp4_path)}</p>` +
+              `</div>` +
+              `<div class="catalog-card-footer">` +
+                `<span class="mono" style="font-size:12px;color:#00684A;font-weight:700;">${escapeHtml(item.size_kb)} KB</span>` +
+                `<div style="display:flex;gap:8px;">` +
+                  `<a class="btn-secondary-sm" href="${escapeHtml(item.video_url)}" download="${escapeHtml(item.scene_name)}_1080p.mp4" style="text-decoration:none;">Tải MP4</a>` +
+                  `<button type="button" class="btn-primary-sm btn-load-saved" data-saved-idx="${idx}" style="cursor:pointer;">Mở trong Sân chơi</button>` +
+                `</div>` +
+              `</div>` +
+            `</div>`
+        )
+        .join("");
+
+      el.savedAnimationsGrid.querySelectorAll(".btn-load-saved").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const item = state.savedAnimations[Number(btn.getAttribute("data-saved-idx"))];
+          if (!item) return;
+          el.codeEditor.value = item.code || el.codeEditor.value;
+          switchView("playground");
+          await runAstCheck();
+          await runFullCompileAndRender();
+        });
+      });
+    } catch (err) {
+      console.error("Failed to fetch saved animations:", err);
+    }
+  }
+
+  function renderLibraryCatalog() {
+    const subjFilter = el.librarySubjectFilter?.value || "all";
+    const audFilter = el.libraryAudienceFilter?.value || "all";
+
+    const filtered = state.templates.filter((tpl) => {
+      if (subjFilter !== "all" && tpl.subject !== subjFilter) return false;
+      if (audFilter !== "all" && tpl.audience !== audFilter) return false;
+      return true;
     });
-    Object.entries(el.dockPanels).forEach(([key, panel]) => {
-      if (panel) panel.classList.toggle("active", key === tabName);
+
+    el.libraryCardsGrid.innerHTML = filtered
+      .map(
+        (tpl) =>
+          `<div class="catalog-card">` +
+            `<div>` +
+              `<div class="catalog-card-top">` +
+                `<span class="catalog-category-tag">${escapeHtml(tpl.category)}</span>` +
+                `<span class="formula-tag mono">${escapeHtml(tpl.formula)}</span>` +
+              `</div>` +
+              `<h3 class="catalog-card-title">${escapeHtml(tpl.title)}</h3>` +
+              `<p class="catalog-card-desc">${escapeHtml(tpl.description)}</p>` +
+            `</div>` +
+            `<div class="catalog-card-footer">` +
+              `<span class="mono" style="font-size:12px;color:#4B5E69;">class ${escapeHtml(tpl.scene_name)}(Scene)</span>` +
+              `<button type="button" class="btn-primary-sm btn-open-tpl" data-tpl-id="${escapeHtml(tpl.id)}" style="cursor:pointer;">` +
+                `Mở &amp; Kết xuất 1080p →` +
+              `</button>` +
+            `</div>` +
+          `</div>`
+      )
+      .join("");
+
+    el.libraryCardsGrid.querySelectorAll(".btn-open-tpl").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const tplId = btn.getAttribute("data-tpl-id");
+        const tpl = state.templates.find((item) => item.id === tplId);
+        if (!tpl) return;
+        el.templateSelect.value = tpl.id;
+        el.codeEditor.value = tpl.code;
+        el.formulaBadge.textContent = tpl.formula || tpl.category;
+        switchView("playground");
+        await runAstCheck();
+        await runFullCompileAndRender();
+      });
     });
   }
 
-  // Capture Current Video Frame as PNG
+  async function handleCreatorGenerate() {
+    const prompt = el.creatorPromptInput.value.trim();
+    const subject = el.creatorSubjectSelect.value;
+    const model = el.creatorModelSelect.value;
+
+    el.btnGenerateFromPrompt.disabled = true;
+    try {
+      const resp = await fetch("/api/creator/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt, subject, model }),
+      });
+      const data = await resp.json();
+      if (data.ok) {
+        state.generatedCreatorItem = data;
+        el.creatorResultTitle.textContent = `${data.title} (${data.scene_name})`;
+        el.creatorResultFormula.textContent = data.formula || data.category;
+        el.creatorSpecOutput.textContent = data.specification;
+        el.creatorCodeOutput.textContent = data.code;
+        el.creatorResultBox.classList.remove("hidden");
+      }
+    } catch (err) {
+      console.error("Creator generation error:", err);
+    } finally {
+      el.btnGenerateFromPrompt.disabled = false;
+    }
+  }
+
   function captureVideoFramePng() {
     const video = el.manimVideo;
     if (!video || !video.videoWidth || !video.videoHeight) return;
@@ -609,11 +877,10 @@
     const dataUrl = canvas.toDataURL("image/png");
     const link = document.createElement("a");
     link.href = dataUrl;
-    link.download = `${el.sceneHeaderTitle.textContent || "manim_frame"}_${video.currentTime.toFixed(2)}s.png`;
+    link.download = `${el.sceneHeaderTitle.textContent || "manim"}_1080p_${video.currentTime.toFixed(2)}s.png`;
     link.click();
   }
 
-  // Export Python Source (.py)
   function downloadPythonSource() {
     const blob = new Blob([el.codeEditor.value], { type: "text/x-python;charset=utf-8" });
     const url = URL.createObjectURL(blob);
@@ -624,20 +891,77 @@
     URL.revokeObjectURL(url);
   }
 
-  // Initialize Application
   async function init() {
-    // Wire Events
+    // Navigation Events
+    el.brandHomeLink.addEventListener("click", (e) => {
+      e.preventDefault();
+      switchView("playground");
+    });
+
+    el.navItems.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        switchView(btn.getAttribute("data-view"));
+      });
+    });
+
+    el.btnSupportMenu.addEventListener("click", (e) => {
+      e.stopPropagation();
+      el.supportDropdownMenu.classList.toggle("hidden");
+    });
+
+    document.addEventListener("click", (e) => {
+      if (el.supportDropdownWrap && !el.supportDropdownWrap.contains(e.target)) {
+        el.supportDropdownMenu.classList.add("hidden");
+      }
+    });
+
+    document.querySelectorAll("[data-view-jump]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        el.supportDropdownMenu.classList.add("hidden");
+        switchView(btn.getAttribute("data-view-jump"));
+      });
+    });
+
+    el.btnOpenHowItWorks.addEventListener("click", () => {
+      el.supportDropdownMenu.classList.add("hidden");
+      el.howItWorksModal.classList.remove("hidden");
+    });
+
+    el.btnCloseHowModal.addEventListener("click", () => {
+      el.howItWorksModal.classList.add("hidden");
+    });
+
+    el.howItWorksModal.addEventListener("click", (e) => {
+      if (e.target === el.howItWorksModal) {
+        el.howItWorksModal.classList.add("hidden");
+      }
+    });
+
+    el.btnToggleLang.addEventListener("click", () => {
+      state.locale = state.locale === "vi" ? "en" : "vi";
+      applyLocale();
+    });
+
+    el.mobileTabBtns.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        switchMobileTab(btn.getAttribute("data-mobile-tab"));
+      });
+    });
+
+    // Editor Events
     el.codeEditor.addEventListener("scroll", () => {
       el.lineGutter.scrollTop = el.codeEditor.scrollTop;
     });
 
     el.codeEditor.addEventListener("input", () => {
+      const quickScene = detectSceneFromRegex(el.codeEditor.value);
+      el.sceneHeaderTitle.textContent = quickScene || t("playground.noSceneDetected");
       renderLineGutter();
       updateCursorStatus();
       clearTimeout(state.checkDebounceTimer);
       state.checkDebounceTimer = setTimeout(() => {
         runAstCheck();
-      }, 320);
+      }, 300);
     });
 
     el.codeEditor.addEventListener("click", updateCursorStatus);
@@ -663,19 +987,19 @@
 
     el.qualityBtns.forEach((btn) => {
       btn.addEventListener("click", () => {
-        state.quality = btn.getAttribute("data-quality") || "low";
+        state.quality = btn.getAttribute("data-quality") || "high";
         el.qualityBtns.forEach((b) => b.classList.toggle("active", b === btn));
       });
     });
 
     el.templateSelect.addEventListener("change", async () => {
       const tplId = el.templateSelect.value;
-      const tpl = state.templates.find((t) => t.id === tplId);
+      const tpl = state.templates.find((item) => item.id === tplId);
       if (!tpl) return;
       state.currentTemplateId = tpl.id;
       state.selectedScene = "";
       el.codeEditor.value = tpl.code;
-      el.formulaBadge.textContent = tpl.math_formula || tpl.category;
+      el.formulaBadge.textContent = tpl.formula || tpl.category;
       renderLineGutter();
       updateCursorStatus();
       await runAstCheck();
@@ -687,6 +1011,14 @@
       runAstCheck();
     });
 
+    el.btnCopyCode.addEventListener("click", () => {
+      navigator.clipboard?.writeText(el.codeEditor.value || "");
+      el.copyCodeLabel.textContent = t("common.copied");
+      setTimeout(() => {
+        el.copyCodeLabel.textContent = t("common.copyCode");
+      }, 1400);
+    });
+
     el.btnCheckAst.addEventListener("click", () => runAstCheck());
     el.btnAutoFix.addEventListener("click", () => runAutoFix());
     el.btnOverlayAutoFix.addEventListener("click", () => runAutoFix());
@@ -694,24 +1026,58 @@
     el.btnCapturePng.addEventListener("click", captureVideoFramePng);
     el.btnDownloadPy.addEventListener("click", downloadPythonSource);
 
-    el.btnCopyLogs.addEventListener("click", () => {
-      navigator.clipboard?.writeText(el.compilerLogOutput.textContent || "");
-      el.btnCopyLogs.textContent = "Copied!";
-      setTimeout(() => {
-        el.btnCopyLogs.textContent = "Copy Log";
-      }, 1200);
+    el.btnToggleInspector.addEventListener("click", () => {
+      el.inspectorDrawer.classList.toggle("hidden");
+    });
+
+    el.btnCloseInspector.addEventListener("click", () => {
+      el.inspectorDrawer.classList.add("hidden");
     });
 
     el.dockTabs.forEach((btn) => {
       btn.addEventListener("click", () => {
-        switchDockTab(btn.getAttribute("data-tab"));
+        const tabName = btn.getAttribute("data-tab");
+        el.dockTabs.forEach((b) => b.classList.toggle("active", b === btn));
+        Object.entries(el.dockPanels).forEach(([k, p]) => {
+          if (p) p.classList.toggle("active", k === tabName);
+        });
       });
+    });
+
+    el.btnCopyLogs.addEventListener("click", () => {
+      navigator.clipboard?.writeText(el.compilerLogOutput.textContent || "");
     });
 
     el.manimVideo.addEventListener("timeupdate", handleVideoTimeUpdate);
     el.manimVideo.addEventListener("seeking", handleVideoTimeUpdate);
 
-    // Load Health & Templates
+    // Creator & Library Events
+    el.btnOpenCreatorFromCta.addEventListener("click", () => {
+      switchView("creator");
+    });
+
+    el.promptChips.forEach((chip) => {
+      chip.addEventListener("click", () => {
+        el.creatorPromptInput.value = chip.getAttribute("data-prompt") || "";
+        handleCreatorGenerate();
+      });
+    });
+
+    el.btnGenerateFromPrompt.addEventListener("click", handleCreatorGenerate);
+
+    el.btnApproveAndOpenPlayground.addEventListener("click", async () => {
+      if (!state.generatedCreatorItem) return;
+      el.codeEditor.value = state.generatedCreatorItem.code;
+      el.formulaBadge.textContent = state.generatedCreatorItem.formula || "";
+      switchView("playground");
+      await runAstCheck();
+      await runFullCompileAndRender();
+    });
+
+    el.librarySubjectFilter?.addEventListener("change", renderLibraryCatalog);
+    el.libraryAudienceFilter?.addEventListener("change", renderLibraryCatalog);
+
+    // Initial Data Fetch & Pre-loaded 1080p Render
     try {
       const [healthResp, tplResp] = await Promise.all([
         fetch("/api/health"),
@@ -721,15 +1087,14 @@
       const tplData = await tplResp.json();
 
       if (health.ok) {
-        el.compilerEngineBadge.textContent = health.manim_version || "Manim CE Ready";
-        el.compilerModeBadge.textContent = health.latex_mode || "Strict 5-Phase Pipeline";
+        el.engineStatusText.textContent = `${health.manim_version || "Manim CE"} · 1080p`;
       }
 
       state.templates = tplData.templates || [];
       el.templateSelect.innerHTML = state.templates
         .map(
-          (t) =>
-            `<option value="${escapeHtml(t.id)}">[${escapeHtml(t.category)}] ${escapeHtml(t.title)}</option>`
+          (tpl) =>
+            `<option value="${escapeHtml(tpl.id)}">[${escapeHtml(tpl.category)}] ${escapeHtml(tpl.title)}</option>`
         )
         .join("");
 
@@ -737,11 +1102,13 @@
       if (initialTpl) {
         el.templateSelect.value = initialTpl.id;
         el.codeEditor.value = initialTpl.code;
-        el.formulaBadge.textContent = initialTpl.math_formula || initialTpl.category;
+        el.formulaBadge.textContent = initialTpl.formula || initialTpl.category;
       }
 
+      applyLocale();
       renderLineGutter();
       updateCursorStatus();
+      renderLibraryCatalog();
       await runAstCheck();
       await runFullCompileAndRender();
     } catch (err) {

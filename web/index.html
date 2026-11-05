@@ -1,312 +1,663 @@
 <!DOCTYPE html>
-<html lang="vi" class="dark">
+<html lang="vi">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Manim Strict Compiler Studio — Mathematical Animation Compiler & IDE</title>
+  <title>Editor và playground Manim trực tuyến (1080p Không Giới Hạn) | AnimG</title>
+  <link rel="icon" type="image/svg+xml" href="/logo.svg" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
-  <div class="app-shell">
-    <!-- Top Navigation & Compiler Bar -->
-    <header class="topbar">
-      <div class="brand-group">
-        <div class="brand-logo" aria-hidden="true">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-            <polygon points="12 2 2 7 12 12 22 7 12 2"></polygon>
-            <polyline points="2 17 12 22 22 17"></polyline>
-            <polyline points="2 12 12 17 22 12"></polyline>
-          </svg>
-        </div>
-        <div>
-          <div class="brand-title-row">
-            <h1 class="brand-title">Manim Strict Compiler</h1>
-            <span id="compilerEngineBadge" class="badge badge-cyan">Checking Engine...</span>
-            <span id="compilerModeBadge" class="badge badge-emerald">Strict 5-Phase Pipeline</span>
+  <div class="app-root">
+    <!-- Top Header Navigation (Exact AnimG Layout, Unlocked Pro 1080p) -->
+    <header class="site-header" id="siteHeader">
+      <div class="header-inner">
+        <a href="#playground" class="brand-link" id="brandHomeLink" aria-label="Logo AnimG">
+          <img src="/logo.svg" alt="Logo AnimG" width="32" height="32" class="brand-logo-img" />
+          <span class="brand-name">AnimG</span>
+          <span class="brand-edition-pill">1080p Studio</span>
+        </a>
+
+        <nav class="main-nav" aria-label="Điều hướng chính">
+          <ul class="nav-list">
+            <li>
+              <button type="button" class="nav-item active" data-view="playground" id="navBtnPlayground">
+                <span data-i18n="nav.playground">Sân chơi</span>
+              </button>
+            </li>
+            <li>
+              <button type="button" class="nav-item" data-view="creator" id="navBtnCreator">
+                <span data-i18n="nav.creator">Tạo</span>
+                <span class="nav-tag-ai">AI</span>
+              </button>
+            </li>
+            <li>
+              <button type="button" class="nav-item" data-view="library" id="navBtnLibrary">
+                <span data-i18n="nav.library">Thư viện</span>
+              </button>
+            </li>
+            <li>
+              <button type="button" class="nav-item" data-view="examples" id="navBtnExamples">
+                <span data-i18n="nav.examples">Ví dụ</span>
+              </button>
+            </li>
+            <li>
+              <button type="button" class="nav-item" data-view="saved" id="navBtnSaved">
+                <span data-i18n="common.myAnimations">Tác phẩm của tôi</span>
+                <span id="savedCountBadge" class="nav-count-pill">0</span>
+              </button>
+            </li>
+            <li class="support-dropdown-wrap" id="supportDropdownWrap">
+              <button type="button" class="nav-item" id="btnSupportMenu" aria-expanded="false" aria-haspopup="true">
+                <span data-i18n="nav.support">Hỗ trợ</span>
+                <svg class="chevron-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                  <polyline points="6 9 12 15 18 9"></polyline>
+                </svg>
+              </button>
+              <div class="dropdown-menu hidden" id="supportDropdownMenu">
+                <button type="button" class="dropdown-item" id="btnOpenHowItWorks">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <circle cx="12" cy="12" r="10"></circle>
+                    <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path>
+                    <line x1="12" y1="17" x2="12.01" y2="17"></line>
+                  </svg>
+                  <span data-i18n="nav.howItWorks">AnimG hoạt động thế nào</span>
+                </button>
+                <button type="button" class="dropdown-item" data-view-jump="examples">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <polygon points="5 3 19 12 5 21 5 3"></polygon>
+                  </svg>
+                  <span data-i18n="nav.animationExamples">Ví dụ</span>
+                </button>
+                <a href="https://docs.manim.community/en/stable/" target="_blank" rel="noopener noreferrer" class="dropdown-item">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path>
+                    <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path>
+                  </svg>
+                  <span data-i18n="nav.manimDocs">Tài liệu Manim</span>
+                </a>
+              </div>
+            </li>
+          </ul>
+        </nav>
+
+        <div class="header-right">
+          <div class="engine-status-pill" id="compilerEngineBadge" title="Engine Manim Community trên máy của bạn">
+            <span class="status-dot"></span>
+            <span id="engineStatusText">Manim CE · 1080p</span>
           </div>
-          <p class="brand-subtitle">Biên dịch nghiêm ngặt mã Python Manim thành video hoạt hình Toán học chính xác tuyệt đối</p>
-        </div>
-      </div>
 
-      <div class="toolbar-controls">
-        <!-- Mathematical Template Selector -->
-        <div class="control-item">
-          <label for="templateSelect" class="control-label">Mẫu Toán Học</label>
-          <select id="templateSelect" class="select-input" title="Chọn bài toán mẫu chuẩn Manim Community">
-            <option value="">— Chọn mẫu Toán học —</option>
-          </select>
-        </div>
-
-        <!-- Detected Scene Selector -->
-        <div class="control-item">
-          <label for="sceneSelect" class="control-label">Target Scene</label>
-          <select id="sceneSelect" class="select-input mono" title="Lớp Scene được phát hiện từ AST">
-            <option value="">Auto-detect Scene</option>
-          </select>
-        </div>
-
-        <!-- Render Quality Group (AnimG + VarunRao style) -->
-        <div class="control-item">
-          <span class="control-label">Chất lượng (Quality)</span>
-          <div class="quality-pill-group" role="group" aria-label="Render Quality">
-            <button type="button" class="quality-btn active" data-quality="low" title="480p · 15 FPS — Lặp và kiểm thử cực nhanh">Low · 480p</button>
-            <button type="button" class="quality-btn" data-quality="medium" title="720p · 30 FPS — Cân bằng tốc độ và độ nét">Med · 720p</button>
-            <button type="button" class="quality-btn" data-quality="high" title="1080p · 60 FPS — Chuẩn xuất bản sắc nét">High · 1080p60</button>
+          <!-- Language Selector (vi / en) -->
+          <div class="lang-switcher">
+            <button type="button" class="lang-btn" id="btnToggleLang" title="Chuyển đổi ngôn ngữ Tiếng Việt / English">
+              <span id="langFlag">🇻🇳</span>
+              <span id="langLabel">Tiếng Việt</span>
+            </button>
           </div>
-        </div>
 
-        <!-- Compiler Actions -->
-        <div class="action-buttons">
-          <button id="btnCheckAst" type="button" class="btn btn-secondary" title="Chạy Pha 1–3: Kiểm tra cú pháp AST, ngữ nghĩa & Sandbox tức thì (Ctrl+Shift+C)">
-            <span>Check AST</span>
-          </button>
-          <button id="btnAutoFix" type="button" class="btn btn-amber" title="Tự động sửa lỗi theo quy tắc nghiêm ngặt của Manim Compiler">
-            <span>Auto-Fix</span>
-          </button>
-          <button id="btnCompileRender" type="button" class="btn btn-primary" title="Chạy toàn bộ 5 pha biên dịch & kết xuất video MP4 (Ctrl/Cmd + Enter)">
-            <span id="compileSpinner" class="spinner hidden"></span>
-            <span id="compileBtnLabel">Compile &amp; Render MP4</span>
-          </button>
+          <!-- Unlocked Pro Status Pill (Replaces Sign-in / Paywall) -->
+          <div class="pro-unlocked-pill" title="Đã gỡ bỏ toàn bộ giới hạn render, trả phí và watermark">
+            <span class="pro-dot">★</span>
+            <span data-i18n="playground.badgePro">Pro</span>
+            <span>· 1080p ∞</span>
+          </div>
         </div>
       </div>
     </header>
 
-    <!-- 5-Phase Pipeline Status Ribbon -->
-    <section class="pipeline-ribbon" aria-label="5-Phase Compiler Pipeline">
-      <div class="pipeline-stage" id="stage-lexical_ast" data-stage="lexical_ast">
-        <span class="stage-dot"></span>
-        <div class="stage-meta">
-          <span class="stage-name">1. Lexical &amp; AST</span>
-          <span class="stage-time" id="time-lexical_ast">—</span>
-        </div>
-      </div>
-      <div class="pipeline-arrow">→</div>
-      <div class="pipeline-stage" id="stage-semantic_sandbox" data-stage="semantic_sandbox">
-        <span class="stage-dot"></span>
-        <div class="stage-meta">
-          <span class="stage-name">2. Semantic &amp; Sandbox</span>
-          <span class="stage-time" id="time-semantic_sandbox">—</span>
-        </div>
-      </div>
-      <div class="pipeline-arrow">→</div>
-      <div class="pipeline-stage" id="stage-ir_lowering" data-stage="ir_lowering">
-        <span class="stage-dot"></span>
-        <div class="stage-meta">
-          <span class="stage-name">3. Timeline IR &amp; Symbols</span>
-          <span class="stage-time" id="time-ir_lowering">—</span>
-        </div>
-      </div>
-      <div class="pipeline-arrow">→</div>
-      <div class="pipeline-stage" id="stage-manim_render" data-stage="manim_render">
-        <span class="stage-dot"></span>
-        <div class="stage-meta">
-          <span class="stage-name">4. Manim CE Engine</span>
-          <span class="stage-time" id="time-manim_render">—</span>
-        </div>
-      </div>
-      <div class="pipeline-arrow">→</div>
-      <div class="pipeline-stage" id="stage-artifact_mux" data-stage="artifact_mux">
-        <span class="stage-dot"></span>
-        <div class="stage-meta">
-          <span class="stage-name">5. MP4 &amp; Line-Sync</span>
-          <span class="stage-time" id="time-artifact_mux">—</span>
-        </div>
-      </div>
-      <div class="pipeline-summary" id="pipelineSummaryText">Sẵn sàng biên dịch</div>
-    </section>
-
-    <!-- Main Split Workspace: Left Code Editor | Right Video & Timeline Preview -->
-    <main class="workspace-split">
-      <!-- Left: Strict Python Manim Editor with Line Gutter & Playback Sync Arrow -->
-      <section class="editor-pane" aria-label="Python Manim Source Editor">
-        <div class="pane-header">
-          <div class="pane-title-group">
-            <span class="file-pill mono">scene_unit.py</span>
-            <span id="sceneHeaderTitle" class="scene-meta-label">ShapeTransformation</span>
-            <span id="formulaBadge" class="formula-badge mono">Circle ⟶ Square ⟶ Triangle</span>
-          </div>
-          <div class="editor-status-right">
-            <label class="sync-toggle" title="Tự động đánh dấu dòng code Python tương ứng khi video đang phát (VarunRao Playback-to-Line Sync)">
-              <input type="checkbox" id="chkFollowPlayback" checked />
-              <span>Follow Playback Line</span>
-            </label>
-            <button id="btnDownloadPy" type="button" class="btn-ghost" title="Tải về file Python (.py)">Export .py</button>
+    <!-- =================================================================== -->
+    <!-- VIEW 1: PLAYGROUND (Exact reconstruction of /vi/playground)          -->
+    <!-- =================================================================== -->
+    <main id="view-playground" class="view-container active" aria-label="Sân chơi Manim trực tuyến">
+      <!-- Mobile Code / Preview Switcher -->
+      <div class="mobile-top-section">
+        <div class="mobile-header-bar">
+          <h1 class="playground-heading" data-i18n="playground.title">Viết và chạy Manim online</h1>
+          <div class="usage-badge-row">
+            <span class="badge-pro" data-i18n="playground.badgePro">Pro</span>
+            <span class="unlimited-text" data-i18n="playground.unlimitedRenders">Render 1080p không giới hạn</span>
           </div>
         </div>
-
-        <div class="code-editor-container">
-          <div id="lineGutter" class="line-gutter mono" aria-hidden="true"></div>
-          <textarea
-            id="codeEditor"
-            class="code-textarea mono"
-            spellcheck="false"
-            autocapitalize="off"
-            autocomplete="off"
-            autocorrect="off"
-            aria-label="Manim Python Source Code Editor"
-          ></textarea>
+        <div class="mobile-tabs" role="tablist" aria-label="Xem trước">
+          <button type="button" id="playground-code-tab" role="tab" aria-selected="true" class="mobile-tab-btn active" data-mobile-tab="code">
+            <span data-i18n="common.code">Mã</span>
+          </button>
+          <button type="button" id="playground-preview-tab" role="tab" aria-selected="false" class="mobile-tab-btn" data-mobile-tab="preview">
+            <span data-i18n="playground.preview">Xem trước</span>
+          </button>
         </div>
+      </div>
 
-        <div class="editor-footer">
-          <span id="cursorPosText" class="mono">Ln 1, Col 1</span>
-          <span id="astQuickStats" class="mono">AST: — nodes | Beats: — | Est: —s</span>
-          <span class="shortcut-hint">Phím tắt: <kbd>⌘/Ctrl + Enter</kbd> Compile · <kbd>Tab</kbd> Indent 4 spaces</span>
-        </div>
-      </section>
-
-      <!-- Right: Rendered MP4 Player + Interactive Beat Timeline + Error Overlay -->
-      <section class="preview-pane" aria-label="Rendered Animation Video & Execution Timeline">
-        <div class="pane-header">
-          <div class="pane-title-group">
-            <span class="pane-title">Rendered Output Preview</span>
-            <span id="renderStatusBadge" class="badge badge-slate">Chưa kết xuất</span>
-          </div>
-          <div class="preview-actions">
-            <button id="btnCapturePng" type="button" class="btn-ghost" disabled title="Chụp khung hình hiện tại thành ảnh PNG sắc nét">
-              Download Frame (.png)
-            </button>
-            <a id="btnDownloadMp4" class="btn-ghost disabled-link" href="#" download="animation.mp4" title="Tải xuống video MP4 đã kết xuất">
-              Download Video (.mp4)
-            </a>
-          </div>
-        </div>
-
-        <!-- 16:9 Aspect-Video Stage -->
-        <div class="video-stage-wrapper">
-          <div class="video-stage">
-            <video id="manimVideo" class="manim-video" controls playsinline preload="metadata"></video>
-
-            <!-- Empty / Placeholder State -->
-            <div id="videoEmptyState" class="video-overlay-state">
-              <div class="empty-icon">∑</div>
-              <h3>Trình Biên Dịch Manim Sẵn Sàng</h3>
-              <p>Nhấn <strong>Compile &amp; Render MP4</strong> (hoặc <kbd>⌘/Ctrl + Enter</kbd>) để kiểm tra nghiêm ngặt cú pháp AST, ngữ nghĩa Manim và kết xuất video hoạt hình toán học.</p>
-            </div>
-
-            <!-- Rendering Progress Overlay -->
-            <div id="videoRenderingOverlay" class="video-overlay-state hidden">
-              <div class="large-spinner"></div>
-              <h3 id="renderingPhaseTitle">Đang chạy Manim CE Compiler...</h3>
-              <p id="renderingPhaseSubtitle">Đang kiểm tra AST, hạ bậc IR và kết xuất các khung hình vector...</p>
-            </div>
-
-            <!-- Compiler Failure Overlay (AnimG style with Auto-Fix button) -->
-            <div id="videoErrorOverlay" class="video-overlay-state error-overlay hidden">
-              <div class="error-banner-box">
-                <div class="error-banner-title" id="errorOverlayTitle">Compilation Failed</div>
-                <pre class="error-banner-pre mono" id="errorOverlayMessage"></pre>
+      <!-- Desktop Split Layout: Left Code Editor (1.45fr) | Right Preview (1fr) -->
+      <div class="playground-split">
+        <!-- LEFT PANEL: PYTHON MANIM CODE EDITOR -->
+        <section id="playground-code-panel" role="tabpanel" class="code-panel" aria-label="Mã">
+          <!-- Editor Toolbar (AnimG style + Quick Template Selector + 1080p FPS Toggle + Render Button) -->
+          <div class="editor-toolbar">
+            <div class="editor-toolbar-left">
+              <div class="detected-scene-pill" title="Lớp Scene được phát hiện tự động từ AST">
+                <svg class="scene-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                  <polygon points="5 3 19 12 5 21 5 3"></polygon>
+                </svg>
+                <span id="sceneHeaderTitle" class="scene-name-text mono">ShapeTransformation</span>
               </div>
-              <div class="error-overlay-actions">
-                <button id="btnOverlayAutoFix" type="button" class="btn btn-amber">
-                  Auto-Fix Code &amp; Re-Check
+
+              <!-- Multi-scene selector (shown when code has multiple Scene classes) -->
+              <select id="sceneSelect" class="toolbar-select mono" title="Chọn lớp Scene cần kết xuất">
+                <option value="">Auto: ShapeTransformation</option>
+              </select>
+
+              <!-- Quick Template Loader -->
+              <select id="templateSelect" class="toolbar-select" title="Nạp nhanh mẫu hoạt ảnh Toán học Manim">
+                <option value="">— Chọn mẫu Toán học —</option>
+              </select>
+            </div>
+
+            <div class="editor-toolbar-right">
+              <!-- Quality Selector: Always 1080p Full HD (30fps Fast vs 60fps Ultra Smooth) -->
+              <div class="quality-control">
+                <span class="quality-label" data-i18n="playground.renderQuality">Chất lượng</span>
+                <div class="quality-pill-group" role="group" aria-label="Chất lượng 1080p">
+                  <button
+                    type="button"
+                    class="quality-btn"
+                    data-quality="low"
+                    title="1920×1080 (Full HD 1080p · 30 FPS) — Kết xuất nhanh để thử nghiệm liên tục"
+                  >
+                    <span>1080p · 30fps</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="quality-btn active"
+                    data-quality="high"
+                    title="1920×1080 (Full HD 1080p · 60 FPS) — Chuyển động siêu mượt chuẩn xuất bản"
+                  >
+                    <span>1080p · 60fps</span>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Secondary Editor Tools -->
+              <button id="btnCopyCode" type="button" class="btn-icon-pill" title="Sao chép mã Python">
+                <span id="copyCodeLabel" data-i18n="common.copyCode">Sao chép mã</span>
+              </button>
+              <button id="btnAutoFix" type="button" class="btn-icon-pill btn-fix-pill" title="Tự động kiểm tra và sửa lỗi cú pháp Manim">
+                <span data-i18n="playground.fixWithAI">Sửa bằng AI</span>
+              </button>
+
+              <!-- Primary Render Button (Exact AnimG #00ED64 Solid Pill Button) -->
+              <button
+                id="btnCompileRender"
+                type="button"
+                class="btn-primary render-main-btn"
+                title="Biên dịch mã Manim và kết xuất video 1080p (⌘/Ctrl + Enter)"
+              >
+                <span id="compileSpinner" class="btn-spinner hidden"></span>
+                <svg id="compilePlayIcon" width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                  <polygon points="5 3 19 12 5 21 5 3"></polygon>
+                </svg>
+                <span id="compileBtnLabel" data-i18n="common.render">Kết xuất</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Code Editor Surface -->
+          <div class="code-editor-surface">
+            <div id="lineGutter" class="line-gutter mono" aria-hidden="true"></div>
+            <textarea
+              id="codeEditor"
+              class="code-textarea mono"
+              spellcheck="false"
+              autocapitalize="off"
+              autocomplete="off"
+              autocorrect="off"
+              aria-label="Editor content"
+            ></textarea>
+          </div>
+
+          <!-- Compiler Status & Timeline Sync Footer -->
+          <div class="editor-bottom-bar">
+            <div class="editor-meta-left">
+              <span id="cursorPosText" class="mono">Dòng 1, Cột 1</span>
+              <span class="meta-divider">·</span>
+              <span id="astQuickStats" class="mono">AST: Hơp lệ</span>
+              <span class="meta-divider">·</span>
+              <span id="formulaBadge" class="formula-tag mono">Circle ⟶ Square ⟶ Triangle</span>
+            </div>
+            <div class="editor-meta-right">
+              <label class="follow-line-label" title="Tự động đánh dấu dòng code đang chạy khi phát video">
+                <input type="checkbox" id="chkFollowPlayback" checked />
+                <span>Đồng bộ dòng lệnh khi phát</span>
+              </label>
+              <button id="btnCheckAst" type="button" class="btn-mini" title="Kiểm tra nhanh cú pháp AST & ngữ nghĩa Manim">
+                Kiểm tra AST
+              </button>
+              <button id="btnDownloadPy" type="button" class="btn-mini" title="Tải file mã nguồn .py về máy">
+                Tải file .py
+              </button>
+              <button id="btnToggleInspector" type="button" class="btn-mini" title="Đóng/mở ngăn Chẩn đoán Compiler & Bảng ký hiệu AST">
+                Chẩn đoán (<span id="diagCountBadge">0</span>)
+              </button>
+            </div>
+          </div>
+
+          <!-- Collapsible Compiler Diagnostics & AST Symbol Drawer -->
+          <div id="inspectorDrawer" class="inspector-drawer hidden">
+            <div class="inspector-tabs">
+              <button type="button" class="dock-tab active" data-tab="diagnostics">
+                <span>Chẩn đoán Compiler</span>
+              </button>
+              <button type="button" class="dock-tab" data-tab="symbols">
+                <span>Bảng ký hiệu AST (<span id="symbolCountBadge">0</span>)</span>
+              </button>
+              <button type="button" class="dock-tab" data-tab="logs">
+                <span>Nhật ký Manim 1080p</span>
+              </button>
+              <button type="button" class="dock-tab" data-tab="jobs">
+                <span>Lịch sử Render (<span id="jobsCountBadge">0</span>)</span>
+              </button>
+              <button type="button" id="btnCloseInspector" class="inspector-close-btn" title="Đóng ngăn chẩn đoán">✕</button>
+            </div>
+            <div class="inspector-body">
+              <div id="panel-diagnostics" class="dock-panel active">
+                <div id="diagnosticsList" class="diagnostics-list"></div>
+              </div>
+              <div id="panel-symbols" class="dock-panel">
+                <table class="compiler-table">
+                  <thead>
+                    <tr>
+                      <th>Ký hiệu</th>
+                      <th>Loại</th>
+                      <th>Kiểu suy luận</th>
+                      <th>Phạm vi</th>
+                      <th>Vị trí</th>
+                      <th>Biểu thức AST</th>
+                    </tr>
+                  </thead>
+                  <tbody id="symbolsTableBody"></tbody>
+                </table>
+              </div>
+              <div id="panel-logs" class="dock-panel">
+                <div class="logs-grid">
+                  <div>
+                    <div class="log-header">
+                      <span>Manim Community 1080p Output</span>
+                      <button id="btnCopyLogs" type="button" class="btn-mini">Sao chép</button>
+                    </div>
+                    <pre id="compilerLogOutput" class="log-box mono">Sẵn sàng kết xuất 1080p.</pre>
+                  </div>
+                  <div>
+                    <div class="log-header">
+                      <span>Mã Python thực thi (Lowered IR)</span>
+                    </div>
+                    <pre id="loweredCodeOutput" class="log-box mono"></pre>
+                  </div>
+                </div>
+              </div>
+              <div id="panel-jobs" class="dock-panel">
+                <table class="compiler-table">
+                  <thead>
+                    <tr>
+                      <th>Thời gian</th>
+                      <th>Mã phiên</th>
+                      <th>Scene</th>
+                      <th>Độ phân giải</th>
+                      <th>Trạng thái</th>
+                      <th>Bộ đệm</th>
+                      <th>Thời lượng</th>
+                    </tr>
+                  </thead>
+                  <tbody id="jobsTableBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- RIGHT PANEL: 1080P VIDEO PREVIEW + QUICK TIPS + AI CTA -->
+        <section id="playground-preview-panel" role="tabpanel" class="preview-panel" aria-label="Xem trước">
+          <!-- Playground Header Banner (Desktop) -->
+          <div class="preview-top-banner">
+            <div class="preview-banner-text">
+              <h1 class="playground-heading" data-i18n="playground.title">Viết và chạy Manim online</h1>
+              <p class="playground-subtitle" data-i18n="playground.subtitle">
+                Chỉnh sửa, biên dịch và chạy mã Manim online. Dùng playground Manim trên trình duyệt để thử scene, tinh chỉnh hoạt ảnh và render chuẩn 1080p mà không cần cài đặt cục bộ.
+              </p>
+            </div>
+            <div class="preview-banner-status">
+              <div class="usage-badge-row">
+                <span class="badge-pro" data-i18n="playground.badgePro">Pro</span>
+                <span class="unlimited-text" data-i18n="playground.unlimitedRenders">Render không giới hạn</span>
+              </div>
+              <span class="resolution-subtext">Chuẩn xuất 1920×1080 · Không Watermark</span>
+            </div>
+          </div>
+
+          <div class="preview-scroll-content">
+            <!-- 16:9 Video Stage Container -->
+            <div class="video-card-container">
+              <div class="video-stage-card">
+                <video
+                  id="manimVideo"
+                  class="manim-video"
+                  controls
+                  playsinline
+                  preload="metadata"
+                ></video>
+
+                <!-- Empty State (before first render if no video loaded) -->
+                <div id="videoEmptyState" class="video-state-overlay hidden">
+                  <div class="state-circle-icon">▶</div>
+                  <p class="state-title" data-i18n="playground.noVideoYet">Video sẽ hiện sau khi render</p>
+                  <p class="state-desc">Nhấn nút <strong>Kết xuất</strong> (hoặc <kbd>⌘/Ctrl + Enter</kbd>) để tạo video hoạt ảnh toán học Full HD 1080p.</p>
+                </div>
+
+                <!-- Rendering Progress Overlay (Exact AnimG style + 5-phase steps) -->
+                <div id="videoRenderingOverlay" class="video-state-overlay hidden">
+                  <div class="animg-spinner"></div>
+                  <p class="rendering-title" id="renderingPhaseTitle" data-i18n="common.renderingAnimation">Đang xử lý…</p>
+                  <p class="rendering-subtitle" id="renderingPhaseSubtitle" data-i18n="common.renderingTakeMoment">
+                    Đang biên dịch AST và kết xuất khung hình vector chuẩn 1080p (1920×1080)…
+                  </p>
+                </div>
+
+                <!-- Error Overlay (Exact AnimG style with unlocked "Sửa bằng AI" button) -->
+                <div id="videoErrorOverlay" class="video-state-overlay error-state-overlay hidden">
+                  <div class="status-error-box">
+                    <p class="status-error-title" id="errorOverlayTitle" data-i18n="playground.renderFailed">Kết xuất thất bại</p>
+                    <pre class="status-error-msg mono" id="errorOverlayMessage"></pre>
+                  </div>
+                  <button id="btnOverlayAutoFix" type="button" class="btn-primary error-fix-btn">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                      <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"></path>
+                    </svg>
+                    <span data-i18n="playground.fixWithAI">Sửa bằng AI</span>
+                    <span class="free-ai-pill">Miễn phí</span>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Video Action Bar (1080p Download, Frame Capture, Local Disk Path) -->
+              <div class="video-actions-bar">
+                <div class="video-meta-tags">
+                  <span id="renderStatusBadge" class="badge-resolution">1080p Full HD · 1920×1080</span>
+                  <span id="pipelineSummaryText" class="render-timing-text mono">Sẵn sàng</span>
+                </div>
+                <div class="video-action-buttons">
+                  <button id="btnCapturePng" type="button" class="btn-secondary-sm" disabled title="Chụp khung hình hiện tại ở độ phân giải 1920×1080 (.png)">
+                    Chụp ảnh 1080p (.png)
+                  </button>
+                  <a
+                    id="btnDownloadMp4"
+                    class="btn-primary-sm disabled-link"
+                    href="#"
+                    download="animation_1080p.mp4"
+                    title="Tải xuống video MP4 chất lượng 1080p không watermark"
+                  >
+                    Tải Video 1080p (.mp4)
+                  </a>
+                </div>
+              </div>
+            </div>
+
+            <!-- Interactive Timeline Beats (Click beat to jump video & code line) -->
+            <div class="timeline-section-card">
+              <div class="timeline-header-row">
+                <span class="timeline-section-title">Nhịp Thực Thi Hoạt Ảnh (Đồng bộ Video ↔ Dòng Code)</span>
+                <span id="activeBeatIndicator" class="active-beat-tag mono">t = 0.00s</span>
+              </div>
+              <div id="timelineBeatsBar" class="timeline-beats-row"></div>
+            </div>
+
+            <!-- Quick Tips Section (Exact 3 cards from animg.app/vi/playground) -->
+            <div class="quick-tips-section">
+              <div class="quick-tips-header">
+                <svg class="tips-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                  <path d="M9 18h6"></path>
+                  <path d="M10 22h4"></path>
+                  <path d="M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"></path>
+                </svg>
+                <span class="quick-tips-title" data-i18n="playground.quickTips">Mẹo nhanh</span>
+              </div>
+
+              <div class="quick-tips-list">
+                <div class="tip-card">
+                  <div class="tip-icon-box">1</div>
+                  <div class="tip-body">
+                    <p class="tip-title" data-i18n="playground.tip1Title">Viết mã Manim</p>
+                    <p class="tip-desc" data-i18n="playground.tip1Desc">
+                      Định nghĩa lớp Scene kế thừa từ Scene và triển khai phương thức construct.
+                    </p>
+                  </div>
+                </div>
+
+                <div class="tip-card">
+                  <div class="tip-icon-box">2</div>
+                  <div class="tip-body">
+                    <p class="tip-title" data-i18n="playground.tip2Title">Kết xuất animation</p>
+                    <p class="tip-desc" data-i18n="playground.tip2Desc">
+                      Chọn chế độ tốc độ và nhấn Kết xuất trong editor để biên dịch và xuất video chuẩn 1080p sắc nét.
+                    </p>
+                  </div>
+                </div>
+
+                <div class="tip-card">
+                  <div class="tip-icon-box">3</div>
+                  <div class="tip-body">
+                    <p class="tip-title" data-i18n="playground.tip3Title">Lặp nhanh</p>
+                    <p class="tip-desc" data-i18n="playground.tip3Desc">
+                      Sửa mã và kết xuất lại để xem các cập nhật của bạn. Mọi video 1080p được lưu tự động vào máy.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Floating Bottom AI CTA Pill (Exact AnimG create-animation-cta) -->
+            <div class="create-cta-wrapper" id="createCtaBanner">
+              <div class="create-action-pill">
+                <span class="cta-sparkle-dot">✦</span>
+                <p class="cta-pill-text" data-i18n="common.createAnimationCtaTitle">Tạo animation với AnimG AI</p>
+                <button type="button" class="btn-primary cta-pill-btn" id="btnOpenCreatorFromCta">
+                  <span data-i18n="common.createAnimationCtaButton">Tạo ngay</span>
                 </button>
               </div>
             </div>
           </div>
-        </div>
-
-        <!-- Source Execution Timeline Bar (Manim Web varunrao.com style) -->
-        <div class="timeline-card">
-          <div class="timeline-card-header">
-            <span class="timeline-title">Source Execution Timeline (Đồng bộ Dòng lệnh ↔ Thời gian Video)</span>
-            <span id="activeBeatIndicator" class="mono active-beat-pill">t = 0.00s · Idle</span>
-          </div>
-          <div id="timelineBeatsBar" class="timeline-beats-bar">
-            <div class="timeline-empty">Chưa có mốc thời gian. Hãy chạy Check AST hoặc Compile.</div>
-          </div>
-        </div>
-      </section>
+        </section>
+      </div>
     </main>
 
-    <!-- Bottom Compiler Inspector Dock (4 Tabs: Diagnostics, AST & Symbols, Compiler Output, Compile Jobs) -->
-    <section class="inspector-dock" aria-label="Compiler Diagnostics and Inspector Dock">
-      <div class="dock-tabs" role="tablist">
-        <button type="button" class="dock-tab active" data-tab="diagnostics" role="tab">
-          <span>Diagnostics (Problems)</span>
-          <span id="diagCountBadge" class="tab-counter">0</span>
-        </button>
-        <button type="button" class="dock-tab" data-tab="symbols" role="tab">
-          <span>AST &amp; Symbol Table (IR)</span>
-          <span id="symbolCountBadge" class="tab-counter">0</span>
-        </button>
-        <button type="button" class="dock-tab" data-tab="logs" role="tab">
-          <span>Compiler Output &amp; Lowered IR</span>
-        </button>
-        <button type="button" class="dock-tab" data-tab="jobs" role="tab">
-          <span>Compile Jobs History</span>
-          <span id="jobsCountBadge" class="tab-counter">0</span>
-        </button>
-      </div>
+    <!-- =================================================================== -->
+    <!-- VIEW 2: AI ANIMATION CREATOR (/vi/creator reconstruction)           -->
+    <!-- =================================================================== -->
+    <main id="view-creator" class="view-container" aria-label="Trình tạo hoạt ảnh Manim bằng AI">
+      <div class="creator-layout">
+        <div class="creator-card">
+          <div class="creator-header">
+            <span class="creator-badge">AnimG AI · 1080p Full HD</span>
+            <h2 class="creator-title" data-i18n="creator.chatEmptyTitle">Tạo hoạt ảnh Manim từ mô tả văn bản</h2>
+            <p class="creator-subtitle" data-i18n="creator.chatEmptySubtitle">
+              Mô tả rõ hình dạng, chuyển động và toán học trong ô bên dưới. Hệ thống sẽ tạo Đặc tả (Specification), sinh mã Manim chuẩn xác và kết xuất video 1080p.
+            </p>
+          </div>
 
-      <div class="dock-panels">
-        <!-- Tab 1: Strict Compiler Diagnostics -->
-        <div id="panel-diagnostics" class="dock-panel active" role="tabpanel">
-          <div id="diagnosticsList" class="diagnostics-list"></div>
-        </div>
+          <div class="creator-controls-row">
+            <div class="creator-field">
+              <label for="creatorSubjectSelect">Môn học:</label>
+              <select id="creatorSubjectSelect" class="toolbar-select">
+                <option value="math">Toán học (Phương trình, đồ thị, hình học, chứng minh)</option>
+                <option value="physics">Vật lý (Chuyển động, sóng, lực, vectơ)</option>
+                <option value="cs">Khoa học máy tính (Thuật toán, đồ thị, cấu trúc dữ liệu)</option>
+                <option value="general">Chung (Trực quan hóa kiến thức)</option>
+              </select>
+            </div>
+            <div class="creator-field">
+              <label for="creatorModelSelect">Mô hình:</label>
+              <select id="creatorModelSelect" class="toolbar-select">
+                <option value="auto">Tự động (Manim Strict Compiler + Local Qwen2.5-Coder)</option>
+                <option value="qwen2.5-coder">Qwen2.5-Coder 7B Local (Offline)</option>
+                <option value="manim-symbolic">Manim Symbolic Math Engine</option>
+              </select>
+            </div>
+          </div>
 
-        <!-- Tab 2: AST & Symbol Table -->
-        <div id="panel-symbols" class="dock-panel" role="tabpanel">
-          <div class="symbols-grid-layout">
-            <div class="symbols-table-wrap">
-              <table class="compiler-table">
-                <thead>
-                  <tr>
-                    <th>Symbol</th>
-                    <th>Kind</th>
-                    <th>Inferred Type</th>
-                    <th>Scope</th>
-                    <th>Line:Col</th>
-                    <th>AST Expression</th>
-                  </tr>
-                </thead>
-                <tbody id="symbolsTableBody"></tbody>
-              </table>
+          <div class="creator-prompt-box">
+            <textarea
+              id="creatorPromptInput"
+              class="creator-textarea"
+              rows="4"
+              placeholder="Mô tả animation bạn muốn tạo... (Ví dụ: Tạo chứng minh trực quan định lý Pythagoras bằng các hình vuông trên mỗi cạnh tam giác vuông a² + b² = c²)"
+            ></textarea>
+            <div class="creator-prompt-actions">
+              <button type="button" id="btnGenerateFromPrompt" class="btn-primary">
+                <span>Tạo Đặc Tả &amp; Mã Manim 1080p</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Quick Prompt Chips from AnimG Creator -->
+          <div class="creator-examples-section">
+            <span class="examples-label" data-i18n="creator.chatEmptyExamplesLabel">Thử ví dụ:</span>
+            <div class="prompt-chips-row">
+              <button type="button" class="prompt-chip" data-prompt="Tạo animation điểm chuyển động trên đường tròn đơn vị, sóng sin vẽ bên phải">
+                Sóng sin trên đường tròn đơn vị
+              </button>
+              <button type="button" class="prompt-chip" data-prompt="Tạo chứng minh trực quan định lý Pythagoras bằng tam giác vuông a² + b² = c²">
+                Định lý Pythagoras
+              </button>
+              <button type="button" class="prompt-chip" data-prompt="Hiển thị đường cong f(x) với tiếp tuyến chuyển động dọc đường cong và đạo hàm">
+                Tiếp tuyến chuyển động &amp; Đạo hàm
+              </button>
+              <button type="button" class="prompt-chip" data-prompt="Tạo animation hình chữ nhật tổng Riemann dưới đường cong hội tụ về tích phân">
+                Tích phân tổng Riemann
+              </button>
+              <button type="button" class="prompt-chip" data-prompt="Animation sóng vuông được xấp xỉ bởi chuỗi Fourier bậc lẻ">
+                Chuỗi Fourier sóng vuông
+              </button>
+              <button type="button" class="prompt-chip" data-prompt="Hiển thị lưới tọa độ và vectơ cơ sở bị biến đổi bởi ma trận 2x2">
+                Biến đổi ma trận 2×2
+              </button>
+            </div>
+          </div>
+
+          <!-- Generated Specification & Code Preview -->
+          <div id="creatorResultBox" class="creator-result-box hidden">
+            <div class="creator-result-header">
+              <div>
+                <h3 id="creatorResultTitle" class="creator-result-title"></h3>
+                <span id="creatorResultFormula" class="formula-tag mono"></span>
+              </div>
+              <div class="creator-result-actions">
+                <button type="button" id="btnApproveAndOpenPlayground" class="btn-primary">
+                  Phê duyệt &amp; Kết xuất 1080p trong Sân chơi →
+                </button>
+              </div>
+            </div>
+            <div class="creator-result-grid">
+              <div class="creator-spec-col">
+                <h4>Thông số kỹ thuật (Specification)</h4>
+                <pre id="creatorSpecOutput" class="creator-pre mono"></pre>
+              </div>
+              <div class="creator-code-col">
+                <h4>Mã nguồn Manim đã sinh</h4>
+                <pre id="creatorCodeOutput" class="creator-pre mono"></pre>
+              </div>
             </div>
           </div>
         </div>
+      </div>
+    </main>
 
-        <!-- Tab 3: Compiler Output Logs & Lowered Code -->
-        <div id="panel-logs" class="dock-panel" role="tabpanel">
-          <div class="logs-split">
-            <div class="log-column">
-              <div class="log-col-header">
-                <span>Manim Compiler Stdout / Stderr &amp; Phase Timings</span>
-                <button id="btnCopyLogs" type="button" class="btn-ghost-xs">Copy Log</button>
-              </div>
-              <pre id="compilerLogOutput" class="log-pre mono">No compiler log output yet.</pre>
-            </div>
-            <div class="log-column">
-              <div class="log-col-header">
-                <span>Phase 3 Lowered Python IR (Executable Unit)</span>
-              </div>
-              <pre id="loweredCodeOutput" class="log-pre mono"># Lowered IR code will appear here after analysis.</pre>
-            </div>
+    <!-- =================================================================== -->
+    <!-- VIEW 3: LIBRARY & EXAMPLES (/vi/library & /vi/examples)             -->
+    <!-- =================================================================== -->
+    <main id="view-library" class="view-container" aria-label="Thư viện hoạt ảnh toán học Manim">
+      <div class="catalog-container">
+        <div class="catalog-header">
+          <div>
+            <span class="creator-badge" data-i18n="library.featuredBadge">Thư viện nổi bật</span>
+            <h2 class="catalog-title" data-i18n="library.title">Duyệt ví dụ hoạt ảnh toán học có thể tái sử dụng</h2>
+            <p class="catalog-subtitle" data-i18n="library.subtitle">
+              Khám phá thư viện tuyển chọn gồm ví dụ hoạt ảnh Manim, chứng minh trực quan, hoạt ảnh đồ thị và cảnh toán học chuẩn 1080p sẵn sàng mở ngay trong Sân chơi.
+            </p>
+          </div>
+          <div class="catalog-filters">
+            <select id="librarySubjectFilter" class="toolbar-select">
+              <option value="all">Tất cả thể loại</option>
+              <option value="geometry">Hình học</option>
+              <option value="calculus">Giải tích</option>
+              <option value="trigonometry">Lượng giác</option>
+              <option value="linear_algebra">Đại số tuyến tính</option>
+            </select>
+            <select id="libraryAudienceFilter" class="toolbar-select">
+              <option value="all">Mọi đối tượng</option>
+              <option value="educators">Dành cho Giáo viên</option>
+              <option value="students">Dành cho Học sinh</option>
+              <option value="youtube">Dành cho YouTuber / Creator</option>
+            </select>
           </div>
         </div>
 
-        <!-- Tab 4: Compile Jobs History -->
-        <div id="panel-jobs" class="dock-panel" role="tabpanel">
-          <table class="compiler-table">
-            <thead>
-              <tr>
-                <th>Time</th>
-                <th>Job ID</th>
-                <th>Scene</th>
-                <th>Quality</th>
-                <th>Status</th>
-                <th>Cache</th>
-                <th>Duration</th>
-                <th>Diagnostics</th>
-              </tr>
-            </thead>
-            <tbody id="jobsTableBody"></tbody>
-          </table>
+        <div id="libraryCardsGrid" class="catalog-grid"></div>
+      </div>
+    </main>
+
+    <!-- =================================================================== -->
+    <!-- VIEW 4: SAVED 1080P ANIMATIONS ON DISK (Tác phẩm của tôi)           -->
+    <!-- =================================================================== -->
+    <main id="view-saved" class="view-container" aria-label="Tác phẩm 1080p đã lưu trên máy">
+      <div class="catalog-container">
+        <div class="catalog-header">
+          <div>
+            <span class="creator-badge">Lưu trữ cục bộ · 1920×1080</span>
+            <h2 class="catalog-title">Tác phẩm 1080p đã kết xuất trên máy của bạn</h2>
+            <p class="catalog-subtitle">
+              Mọi video hoạt ảnh bạn kết xuất đều được lưu tự động với chất lượng Full HD 1080p kèm file mã nguồn Python tại thư mục:
+              <code id="savedDirPathCode" class="disk-path-pill mono">/Users/huyhoang/Downloads/manim-compiler-studio/saved_animations</code>
+            </p>
+          </div>
+        </div>
+
+        <div id="savedAnimationsGrid" class="catalog-grid"></div>
+      </div>
+    </main>
+
+    <!-- How It Works Modal -->
+    <div id="howItWorksModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h3>AnimG 1080p Studio hoạt động thế nào?</h3>
+          <button type="button" id="btnCloseHowModal" class="inspector-close-btn">✕</button>
+        </div>
+        <div class="modal-body">
+          <div class="how-step">
+            <div class="tip-icon-box">1</div>
+            <div>
+              <h4>Phân tích cú pháp AST &amp; Ngữ nghĩa Manim nghiêm ngặt</h4>
+              <p>Mã Python được kiểm tra qua 12 quy tắc trình biên dịch (`MC001`–`MC012`), tự động phát hiện lớp `Scene` và chặn các lệnh hệ thống không an toàn.</p>
+            </div>
+          </div>
+          <div class="how-step">
+            <div class="tip-icon-box">2</div>
+            <div>
+              <h4>Kết xuất Vector trực tiếp bằng Manim Community v0.22.1</h4>
+              <p>Sử dụng môi trường Python 3.12 + Cairo + Pango + FFmpeg đã cài đặt trên máy của bạn để kết xuất video độ phân giải chuẩn **1920×1080 (Full HD 1080p)** không watermark.</p>
+            </div>
+          </div>
+          <div class="how-step">
+            <div class="tip-icon-box">3</div>
+            <div>
+              <h4>Lưu trữ vĩnh viễn &amp; Không giới hạn</h4>
+              <p>Không giới hạn số lần render, mở khóa hoàn toàn tính năng Sửa bằng AI và tự động lưu mọi video `.mp4` + `.py` vào thư mục `saved_animations/` trên máy tính.</p>
+            </div>
+          </div>
         </div>
       </div>
-    </section>
+    </div>
   </div>
 
-  <!-- Hidden canvas for PNG Screenshot Capture -->
+  <!-- Hidden canvas for 1080p PNG frame capture -->
   <canvas id="screenshotCanvas" class="hidden"></canvas>
   <script src="/app.js"></script>
 </body>

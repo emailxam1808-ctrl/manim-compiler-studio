@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""HTTP Server for Manim Strict Compiler Studio."""
+"""HTTP Server for AnimG 1080p Unlimited Playground & Manim Strict Compiler Studio."""
 
 from __future__ import annotations
 
@@ -16,9 +16,12 @@ from urllib.parse import urlparse
 
 from compiler import (
     MANIM_TEMPLATES,
+    SAVED_ANIMATIONS_DIR,
     analyze_manim_source,
     auto_fix_manim_source,
     compile_and_render,
+    generate_manim_from_prompt,
+    list_saved_animations,
 )
 from compiler.analyzer import has_system_latex
 from compiler.diagnostics import COMPILER_RULES
@@ -31,6 +34,16 @@ from compiler.renderer import (
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 WEB_DIR = PROJECT_ROOT / "web"
+
+ANIMG_LOGO_SVG = """<?xml version="1.0" encoding="UTF-8"?>
+<svg width="200" height="200" viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <circle cx="100" cy="100" r="95" fill="#001E2B" />
+  <circle cx="100" cy="100" r="78" stroke="#00ED64" stroke-width="8" fill="none" />
+  <circle cx="100" cy="100" r="58" stroke="#FFFFFF" stroke-width="7" fill="none" />
+  <path d="M85 122L100 74L115 122" stroke="#00ED64" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+  <path d="M89 108H111" stroke="#FFFFFF" stroke-width="8" stroke-linecap="round" />
+</svg>
+"""
 
 
 def _get_manim_version() -> str:
@@ -46,10 +59,9 @@ MANIM_VERSION_STR = _get_manim_version()
 
 
 class ManimCompilerRequestHandler(BaseHTTPRequestHandler):
-    server_version = "ManimStrictCompiler/1.0"
+    server_version = "AnimG1080pCompiler/2.0"
 
     def log_message(self, format: str, *args: Any) -> None:
-        # Keep logs concise
         pass
 
     def _send_json(self, payload: dict[str, Any], status: int = HTTPStatus.OK) -> None:
@@ -73,19 +85,32 @@ class ManimCompilerRequestHandler(BaseHTTPRequestHandler):
         self.send_response(HTTPStatus.NO_CONTENT)
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
         self.end_headers()
 
     def do_GET(self) -> None:
         parsed = urlparse(self.path)
         path = parsed.path
 
+        if path == "/logo.svg":
+            raw = ANIMG_LOGO_SVG.encode("utf-8")
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", "image/svg+xml; charset=utf-8")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+            return
+
         if path == "/api/health":
             self._send_json(
                 {
                     "ok": True,
-                    "compiler": "Manim Strict Compiler Studio v1.0",
+                    "compiler": "AnimG 1080p Unlimited Manim Compiler v2.0",
                     "manim_version": MANIM_VERSION_STR,
+                    "resolution": "1920x1080",
+                    "unlimited_renders": True,
+                    "watermark": False,
+                    "saved_animations_dir": str(SAVED_ANIMATIONS_DIR),
                     "latex_native": has_system_latex(),
                     "latex_mode": "Native TeX/dvisvgm" if has_system_latex() else "Compiler Unicode Math Lowering (MC011)",
                     "quality_presets": QUALITY_PRESETS,
@@ -94,8 +119,34 @@ class ManimCompilerRequestHandler(BaseHTTPRequestHandler):
             )
             return
 
-        if path == "/api/templates":
+        if path == "/api/playground/usage":
+            self._send_json(
+                {
+                    "ok": True,
+                    "plan": "pro",
+                    "unlimited": True,
+                    "remaining": 999999,
+                    "passStatus": "active",
+                    "passRemainingHours": None,
+                    "resolution": "1920x1080",
+                    "fps": 60,
+                    "watermark": False,
+                }
+            )
+            return
+
+        if path in {"/api/templates", "/api/library"}:
             self._send_json({"ok": True, "templates": MANIM_TEMPLATES})
+            return
+
+        if path == "/api/saved-animations":
+            self._send_json(
+                {
+                    "ok": True,
+                    "saved_dir": str(SAVED_ANIMATIONS_DIR),
+                    "animations": list_saved_animations(),
+                }
+            )
             return
 
         if path == "/api/jobs":
@@ -114,8 +165,24 @@ class ManimCompilerRequestHandler(BaseHTTPRequestHandler):
             self._serve_file_with_range(target_file, content_type="video/mp4")
             return
 
-        # Serve static frontend files
-        if path in {"/", "/index.html"}:
+        # SPA routes from animg.app/vi/playground
+        spa_routes = {
+            "/",
+            "/index.html",
+            "/playground",
+            "/vi",
+            "/vi/playground",
+            "/en/playground",
+            "/creator",
+            "/vi/creator",
+            "/library",
+            "/vi/library",
+            "/examples",
+            "/vi/examples",
+            "/explore",
+            "/vi/explore",
+        }
+        if path in spa_routes:
             static_file = WEB_DIR / "index.html"
         else:
             clean_rel = path.lstrip("/")
@@ -130,7 +197,12 @@ class ManimCompilerRequestHandler(BaseHTTPRequestHandler):
         ctype, _ = mimetypes.guess_type(str(static_file))
         raw_bytes = static_file.read_bytes()
         self.send_response(HTTPStatus.OK)
-        self.send_header("Content-Type", f"{ctype or 'application/octet-stream'}; charset=utf-8" if (ctype or "").startswith("text/") or (ctype or "") == "application/javascript" else (ctype or "application/octet-stream"))
+        self.send_header(
+            "Content-Type",
+            f"{ctype or 'application/octet-stream'}; charset=utf-8"
+            if (ctype or "").startswith("text/") or (ctype or "") == "application/javascript"
+            else (ctype or "application/octet-stream"),
+        )
         self.send_header("Content-Length", str(len(raw_bytes)))
         self.send_header("Cache-Control", "no-cache")
         self.end_headers()
@@ -180,23 +252,50 @@ class ManimCompilerRequestHandler(BaseHTTPRequestHandler):
         if path == "/api/compile/check":
             code = str(body.get("code", ""))
             scene_name = body.get("scene_name")
-            quality = str(body.get("quality", "low"))
+            quality = str(body.get("quality", "high"))
             res = analyze_manim_source(code, target_scene=scene_name, quality=quality)
-            self._send_json(res.to_dict())
+            payload = res.to_dict()
+            payload["resolution"] = "1920x1080"
+            self._send_json(payload)
             return
 
         if path in {"/api/compile/render", "/api/playground/render", "/api/public/compile"}:
             code = str(body.get("code", ""))
             scene_name = body.get("scene_name")
-            quality = str(body.get("quality", "low"))
+            quality = str(body.get("quality", "high"))
             res = compile_and_render(code, scene_name=scene_name, quality=quality)
-            self._send_json(res.to_dict())
+            payload = res.to_dict()
+            payload["resolution"] = "1920x1080"
+            payload["saved_dir"] = str(SAVED_ANIMATIONS_DIR)
+            if not res.ok:
+                first_err = next((d for d in res.diagnostics if d.severity == "error"), None)
+                payload["error"] = (
+                    f"[{first_err.code}] Line {first_err.line}: {first_err.message}"
+                    if first_err
+                    else (res.compiler_stderr or "Render failed.")
+                )
+            self._send_json(payload)
             return
 
         if path in {"/api/compile/fix", "/api/playground/fix-code"}:
             code = str(body.get("code", ""))
             fixed_res = auto_fix_manim_source(code)
             self._send_json({"ok": True, **fixed_res})
+            return
+
+        if path == "/api/creator/generate":
+            prompt = str(body.get("prompt", ""))
+            subject = str(body.get("subject", "math"))
+            model = str(body.get("model", "auto"))
+            gen = generate_manim_from_prompt(prompt, subject=subject, model=model)
+            analysis = analyze_manim_source(gen["code"], quality="high")
+            self._send_json(
+                {
+                    "ok": True,
+                    **gen,
+                    "analysis": analysis.to_dict(),
+                }
+            )
             return
 
         self._send_json({"ok": False, "error": f"Unknown endpoint {path}"}, HTTPStatus.NOT_FOUND)
@@ -210,5 +309,5 @@ if __name__ == "__main__":
     host = os.environ.get("MANIM_STUDIO_HOST", "127.0.0.1")
     port = int(os.environ.get("MANIM_STUDIO_PORT", "8765"))
     httpd = create_server(host, port)
-    print(f"Manim Strict Compiler Studio listening on http://{host}:{port} ({MANIM_VERSION_STR})")
+    print(f"AnimG 1080p Unlimited Playground listening on http://{host}:{port} ({MANIM_VERSION_STR})")
     httpd.serve_forever()

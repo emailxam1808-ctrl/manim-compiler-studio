@@ -1,8 +1,9 @@
-"""Phase 4 & 5: Manim Community Edition Execution Engine, Artifact Cache, and Job Ledger."""
+"""Phase 4 & 5: Manim Community Edition 1080p Execution Engine, Artifact Cache, and Saved Animations."""
 
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -23,22 +24,30 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 ARTIFACTS_DIR = PROJECT_ROOT / ".manim_builds"
 ARTIFACTS_DIR.mkdir(parents=True, exist_ok=True)
 
+SAVED_ANIMATIONS_DIR = PROJECT_ROOT / "saved_animations"
+SAVED_ANIMATIONS_DIR.mkdir(parents=True, exist_ok=True)
+SAVED_INDEX_FILE = SAVED_ANIMATIONS_DIR / "index.json"
+
+# Every preset renders at Full HD 1080p (1920x1080) with zero watermarks and zero limits
 QUALITY_PRESETS: dict[str, dict[str, Any]] = {
     "low": {
-        "flag": "-ql",
-        "label": "Low · 480p 15 FPS",
-        "resolution": "854x480",
-        "fps": 15,
+        "flag": "-qh",
+        "cli_args": ["-r", "1920,1080", "--fps", "30"],
+        "label": "1080p · 30 FPS (Nhanh)",
+        "resolution": "1920x1080",
+        "fps": 30,
     },
     "medium": {
-        "flag": "-qm",
-        "label": "Medium · 720p 30 FPS",
-        "resolution": "1280x720",
+        "flag": "-qh",
+        "cli_args": ["-r", "1920,1080", "--fps", "30"],
+        "label": "1080p · 30 FPS",
+        "resolution": "1920x1080",
         "fps": 30,
     },
     "high": {
         "flag": "-qh",
-        "label": "High · 1080p 60 FPS",
+        "cli_args": ["-qh", "-r", "1920,1080", "--fps", "60"],
+        "label": "1080p · 60 FPS (Siêu mượt)",
         "resolution": "1920x1080",
         "fps": 60,
     },
@@ -62,7 +71,7 @@ def resolve_manim_executable() -> str:
 
 
 def _compute_job_id(code: str, scene_name: str, quality: str) -> str:
-    payload = f"v1::{quality}::{scene_name}::{code}".encode("utf-8")
+    payload = f"v2_1080p::{quality}::{scene_name}::{code}".encode("utf-8")
     return hashlib.sha256(payload).hexdigest()[:16]
 
 
@@ -85,15 +94,76 @@ def _extract_runtime_error_line(stderr_text: str, script_name: str = "scene_unit
     return matched_line, exc_summary
 
 
+def list_saved_animations() -> list[dict[str, Any]]:
+    """Return list of saved 1080p animations stored on the user's machine."""
+    if not SAVED_INDEX_FILE.is_file():
+        return []
+    try:
+        items = json.loads(SAVED_INDEX_FILE.read_text(encoding="utf-8"))
+        if isinstance(items, list):
+            return items
+    except Exception:
+        pass
+    return []
+
+
+def _persist_to_saved_animations(
+    res: CompilationResult,
+    source_code: str,
+    mp4_path: Path,
+    preset: dict[str, Any],
+) -> None:
+    """Save a persistent copy of the 1080p MP4 and Python source into saved_animations/."""
+    try:
+        SAVED_ANIMATIONS_DIR.mkdir(parents=True, exist_ok=True)
+        scene = re.sub(r"[^A-Za-z0-9_]", "", res.scene_name or "ManimScene") or "ManimScene"
+        job_id = re.sub(r"[^a-f0-9]", "", res.job_id or "latest") or "latest"
+        saved_mp4_name = f"{scene}_{job_id[:8]}_1080p.mp4"
+        saved_py_name = f"{scene}_{job_id[:8]}.py"
+        saved_mp4_path = SAVED_ANIMATIONS_DIR / saved_mp4_name
+        saved_py_path = SAVED_ANIMATIONS_DIR / saved_py_name
+
+        if not saved_mp4_path.is_file():
+            shutil.copy2(mp4_path, saved_mp4_path)
+        saved_py_path.write_text(source_code, encoding="utf-8")
+
+        items = list_saved_animations()
+        items = [it for it in items if it.get("job_id") != job_id]
+        entry = {
+            "job_id": job_id,
+            "scene_name": scene,
+            "title": res.title or scene,
+            "description": res.description or "Hoạt ảnh Toán học Manim 1080p",
+            "quality": res.quality,
+            "resolution": preset["resolution"],
+            "fps": preset["fps"],
+            "video_url": res.video_url,
+            "saved_mp4_path": str(saved_mp4_path),
+            "saved_py_path": str(saved_py_path),
+            "size_kb": max(1, mp4_path.stat().st_size // 1024),
+            "estimated_seconds": round(res.estimated_video_seconds, 2),
+            "created_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "code": source_code,
+        }
+        items.insert(0, entry)
+        del items[50:]
+        SAVED_INDEX_FILE.write_text(
+            json.dumps(items, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+    except Exception:
+        pass
+
+
 def compile_and_render(
     code: str,
     scene_name: str | None = None,
-    quality: str = "low",
-    timeout_sec: int = 120,
+    quality: str = "high",
+    timeout_sec: int = 180,
 ) -> CompilationResult:
-    """Execute the full 5-phase Manim compilation pipeline and produce an MP4 artifact."""
+    """Execute the full 5-phase Manim compilation pipeline and produce a 1080p MP4 artifact."""
     t0 = time.perf_counter()
-    quality_key = quality if quality in QUALITY_PRESETS else "low"
+    quality_key = quality if quality in QUALITY_PRESETS else "high"
     preset = QUALITY_PRESETS[quality_key]
 
     # Phases 1, 2, 3: Static & Semantic & IR Lowering
@@ -121,23 +191,27 @@ def compile_and_render(
         result.stages.append(
             CompilationStageMetric(
                 id="manim_render",
-                name=f"Phase 4 · Manim CE Engine ({preset['label']})",
+                name=f"Phase 4 · Manim CE 1080p ({preset['label']})",
                 status="passed",
                 duration_ms=round(p4_ms, 2),
-                detail=f"Cache hit ({job_id[:8]}): Reused verified MP4 artifact ({output_mp4.stat().st_size // 1024} KB).",
+                detail=f"Cache hit ({job_id[:8]}): Reused verified 1080p MP4 ({output_mp4.stat().st_size // 1024} KB).",
             )
         )
         result.stages.append(
             CompilationStageMetric(
                 id="artifact_mux",
-                name="Phase 5 · Artifact Packaging & Timeline Sync",
+                name="Phase 5 · 1080p Packaging & Timeline Sync",
                 status="passed",
                 duration_ms=0.2,
-                detail=f"Bound {len(result.timeline)} source execution beat(s) to `{target_scene}.mp4`.",
+                detail=f"Bound {len(result.timeline)} source execution beat(s) to `{target_scene}.mp4` (1920x1080).",
             )
         )
-        result.compiler_stdout = f"[CACHE HIT] Reusing verified artifact {output_mp4.name} ({output_mp4.stat().st_size} bytes)."
+        result.compiler_stdout = (
+            f"[CACHE HIT · 1080p] Reusing verified Full HD artifact {output_mp4.name} "
+            f"({output_mp4.stat().st_size} bytes, {preset['resolution']} @ {preset['fps']}fps)."
+        )
         result.total_duration_ms = (time.perf_counter() - t0) * 1000.0
+        _persist_to_saved_animations(result, code, output_mp4, preset)
         _record_job(result)
         return result
 
@@ -159,7 +233,7 @@ def compile_and_render(
         result.stages.append(
             CompilationStageMetric(
                 id="manim_render",
-                name=f"Phase 4 · Manim CE Engine ({preset['label']})",
+                name=f"Phase 4 · Manim CE 1080p ({preset['label']})",
                 status="failed",
                 duration_ms=0.0,
                 detail=str(exc),
@@ -169,7 +243,7 @@ def compile_and_render(
         _record_job(result)
         return result
 
-    with tempfile.TemporaryDirectory(prefix="manim_compile_") as tmp_dir_str:
+    with tempfile.TemporaryDirectory(prefix="manim_compile_1080p_") as tmp_dir_str:
         tmp_dir = Path(tmp_dir_str)
         script_path = tmp_dir / "scene_unit.py"
         media_dir = tmp_dir / "media"
@@ -183,7 +257,7 @@ def compile_and_render(
         cmd = [
             manim_bin,
             "render",
-            preset["flag"],
+            *preset["cli_args"],
             "--format",
             "mp4",
             "--media_dir",
@@ -215,17 +289,17 @@ def compile_and_render(
             result.diagnostics.append(
                 _make_diagnostic(
                     "MC012",
-                    f"Manim rendering exceeded hard timeout of {timeout_sec}s.",
+                    f"Manim 1080p rendering exceeded hard timeout of {timeout_sec}s.",
                     lines=code.splitlines(),
                     line=1,
                     column=1,
-                    suggestion="Reduce `run_time`, lower quality to `low`, or simplify complex Mobjects.",
+                    suggestion="Reduce `run_time` or simplify complex Mobjects.",
                 )
             )
             result.stages.append(
                 CompilationStageMetric(
                     id="manim_render",
-                    name=f"Phase 4 · Manim CE Engine ({preset['label']})",
+                    name=f"Phase 4 · Manim CE 1080p ({preset['label']})",
                     status="failed",
                     duration_ms=round(p4_ms, 2),
                     detail=f"Timed out after {timeout_sec}s.",
@@ -250,13 +324,13 @@ def compile_and_render(
                     lines=code.splitlines(),
                     line=err_line,
                     column=1,
-                    suggestion="Inspect the Compiler Output log and fix the offending Manim construct call.",
+                    suggestion="Click 'Sửa bằng AI' (Fix with AI) or inspect the offending construct() statement.",
                 )
             )
             result.stages.append(
                 CompilationStageMetric(
                     id="manim_render",
-                    name=f"Phase 4 · Manim CE Engine ({preset['label']})",
+                    name=f"Phase 4 · Manim CE 1080p ({preset['label']})",
                     status="failed",
                     duration_ms=round(p4_ms, 2),
                     detail=exc_summary[:120],
@@ -288,7 +362,7 @@ def compile_and_render(
             result.stages.append(
                 CompilationStageMetric(
                     id="manim_render",
-                    name=f"Phase 4 · Manim CE Engine ({preset['label']})",
+                    name=f"Phase 4 · Manim CE 1080p ({preset['label']})",
                     status="failed",
                     duration_ms=round(p4_ms, 2),
                     detail="No playable MP4 output produced.",
@@ -307,7 +381,7 @@ def compile_and_render(
         result.stages.append(
             CompilationStageMetric(
                 id="manim_render",
-                name=f"Phase 4 · Manim CE Engine ({preset['label']})",
+                name=f"Phase 4 · Manim CE 1080p ({preset['label']})",
                 status="passed",
                 duration_ms=round(p4_ms, 2),
                 detail=f"Rendered `{target_scene}.mp4` ({preset['resolution']} @ {preset['fps']} FPS, {size_kb} KB).",
@@ -316,16 +390,17 @@ def compile_and_render(
         result.stages.append(
             CompilationStageMetric(
                 id="artifact_mux",
-                name="Phase 5 · Artifact Packaging & Timeline Sync",
+                name="Phase 5 · 1080p Packaging & Timeline Sync",
                 status="passed",
                 duration_ms=round(p5_ms, 2),
-                detail=f"Published `/api/artifacts/{job_id}/{target_scene}.mp4` with {len(result.timeline)} synchronized timeline beats.",
+                detail=f"Published `/api/artifacts/{job_id}/{target_scene}.mp4` & saved to `saved_animations/`.",
             )
         )
         result.ok = True
         result.status = "compiled"
         result.video_url = f"/api/artifacts/{job_id}/{target_scene}.mp4"
         result.total_duration_ms = (time.perf_counter() - t0) * 1000.0
+        _persist_to_saved_animations(result, code, output_mp4, preset)
         _record_job(result)
         return result
 
@@ -338,6 +413,7 @@ def _record_job(res: CompilationResult) -> None:
             "scene_name": res.scene_name or "UnknownScene",
             "title": res.title,
             "quality": res.quality,
+            "resolution": "1920x1080",
             "status": res.status,
             "ok": res.ok,
             "cache_hit": res.cache_hit,

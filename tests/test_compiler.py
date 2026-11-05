@@ -10,12 +10,14 @@ from urllib.request import Request, urlopen
 
 from compiler import (
     MANIM_TEMPLATES,
+    SAVED_ANIMATIONS_DIR,
     analyze_manim_source,
     auto_fix_manim_source,
     compile_and_render,
+    list_saved_animations,
 )
-from compiler.renderer import ARTIFACTS_DIR
-from server import create_server
+from compiler.renderer import ARTIFACTS_DIR, QUALITY_PRESETS
+from server import PROJECT_ROOT, create_server
 
 
 class TestManimStrictCompiler(unittest.TestCase):
@@ -300,9 +302,55 @@ class UndefinedSymbolScene(Scene):
                 check_data = json.loads(resp.read().decode("utf-8"))
                 self.assertTrue(check_data["ok"])
                 self.assertEqual(check_data["scene_name"], "ShapeTransformation")
+                self.assertEqual(check_data["resolution"], "1920x1080")
+
+            # Verify /api/playground/usage is unlocked Pro 1080p with zero limits
+            with urlopen(f"{base}/api/playground/usage", timeout=5) as resp:
+                usage = json.loads(resp.read().decode("utf-8"))
+                self.assertEqual(usage["plan"], "pro")
+                self.assertTrue(usage["unlimited"])
+                self.assertFalse(usage["watermark"])
+                self.assertEqual(usage["resolution"], "1920x1080")
+
+            # Verify /api/creator/generate produces Spec + valid Manim code
+            creator_req = Request(
+                f"{base}/api/creator/generate",
+                data=json.dumps({"prompt": "Định lý Pythagoras tam giác vuông", "subject": "math"}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urlopen(creator_req, timeout=5) as resp:
+                gen = json.loads(resp.read().decode("utf-8"))
+                self.assertTrue(gen["ok"])
+                self.assertEqual(gen["scene_name"], "PythagoreanTheoremProof")
+                self.assertIn("1920×1080", gen["specification"])
         finally:
             httpd.shutdown()
             httpd.server_close()
+
+    def test_1080p_presets_and_saved_animations_persistence(self) -> None:
+        """All quality presets must output 1920x1080 and persist to saved_animations/."""
+        for key, preset in QUALITY_PRESETS.items():
+            self.assertEqual(preset["resolution"], "1920x1080", f"Preset {key} is not 1080p")
+
+        if not list_saved_animations():
+            compile_and_render(
+                "from manim import *\nclass Quick1080pScene(Scene):\n    def construct(self):\n        c = Circle()\n        self.play(Create(c), run_time=0.5)\n",
+                scene_name="Quick1080pScene",
+                quality="low",
+            )
+        saved_items = list_saved_animations()
+        self.assertGreaterEqual(len(saved_items), 1)
+        self.assertEqual(saved_items[0]["resolution"], "1920x1080")
+        self.assertTrue(Path(saved_items[0]["saved_mp4_path"]).is_file())
+
+    def test_strict_no_gradient_css_design_rule(self) -> None:
+        """Verify that web/styles.css and web/index.html contain zero CSS gradients."""
+        css_text = (PROJECT_ROOT / "web" / "styles.css").read_text(encoding="utf-8").lower()
+        html_text = (PROJECT_ROOT / "web" / "index.html").read_text(encoding="utf-8").lower()
+        for forbidden in ("linear-gradient(", "radial-gradient(", "conic-gradient("):
+            self.assertNotIn(forbidden, css_text, f"Forbidden gradient {forbidden} found in styles.css")
+            self.assertNotIn(forbidden, html_text, f"Forbidden gradient {forbidden} found in index.html")
 
 
 if __name__ == "__main__":
