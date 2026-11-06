@@ -39,22 +39,9 @@ SAVED_ANIMATIONS_DIR.mkdir(parents=True, exist_ok=True)
 SAVED_INDEX_FILE = SAVED_ANIMATIONS_DIR / "index.json"
 
 # Fast encoder options shared across all 1080p presets:
-# - preset=ultrafast: fastest x264 subme/motion estimation
-# - tune=fastdecode: zero deblock/cabac latency for rapid frame delivery
-# - threads=0: auto-detect and utilize all available CPU cores
-# - max-inflight-encoders=4: overlap scene animation computation with background segment encoding
+# - silent: suppress banner and avoid PyPI update check across all Manim CE versions (0.18+)
 COMMON_ENCODER_CLI_ARGS: list[str] = [
     "--silent",
-    "--max-inflight-encoders",
-    "4",
-    "--encoder-option",
-    "preset=ultrafast",
-    "--encoder-option",
-    "tune=fastdecode",
-    "--encoder-option",
-    "threads=0",
-    "--encoder-option",
-    "crf=20",
 ]
 
 # Every preset renders at Full HD 1080p (1920x1080) with zero watermarks and zero limits
@@ -127,8 +114,14 @@ MANIM_RUNTIME_LAUNCHER = (
     "import manim.utils.tex_file_writing as _tfw\n"
     "import manim.mobject.text.tex_mobject as _tm\n"
     "config['no_latex_cleanup'] = True\n"
-    "config['notify_outdated_version'] = False\n"
-    "config['max_inflight_encoders'] = 4\n"
+    "try:\n"
+    "    config['notify_outdated_version'] = False\n"
+    "except Exception:\n"
+    "    pass\n"
+    "try:\n"
+    "    config['max_inflight_encoders'] = 4\n"
+    "except Exception:\n"
+    "    pass\n"
     "_VN_TEX_TEMPLATE = TexTemplate()\n"
     "_VN_TEX_TEMPLATE.add_to_preamble(r'\\usepackage[T5]{fontenc}' '\\n' r'\\usepackage[utf8]{inputenc}')\n"
     "_orig_tex_to_svg_file = _tfw.tex_to_svg_file\n"
@@ -282,6 +275,26 @@ MANIM_RUNTIME_LAUNCHER = (
     "        except BaseException as error:\n"
     "            raise self._operation_error('encode', error) from error\n"
     "    VideoSegmentEncoder.write_frame = _fast_write_frame\n"
+    "except Exception:\n"
+    "    pass\n"
+    "try:\n"
+    "    import subprocess as _sp\n"
+    "    from manim.scene.scene_file_writer import SceneFileWriter as _SFW\n"
+    "    _orig_open_pipe = _SFW.open_movie_pipe\n"
+    "    def _fast_open_pipe(self, file_path=None):\n"
+    "        _orig_popen = _sp.Popen\n"
+    "        def _hooked_popen(cmd, *args, **kwargs):\n"
+    "            if isinstance(cmd, list) and '-vcodec' in cmd and 'libx264' in cmd:\n"
+    "                out_path = cmd[-1]\n"
+    "                fast_opts = ['-preset', 'ultrafast', '-tune', 'fastdecode', '-threads', '0', '-crf', '20']\n"
+    "                cmd = cmd[:-1] + fast_opts + [out_path]\n"
+    "            return _orig_popen(cmd, *args, **kwargs)\n"
+    "        _sp.Popen = _hooked_popen\n"
+    "        try:\n"
+    "            return _orig_open_pipe(self, file_path=file_path)\n"
+    "        finally:\n"
+    "            _sp.Popen = _orig_popen\n"
+    "    _SFW.open_movie_pipe = _fast_open_pipe\n"
     "except Exception:\n"
     "    pass\n"
     "from manim.__main__ import main\n"

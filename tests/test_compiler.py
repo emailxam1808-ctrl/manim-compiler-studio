@@ -697,19 +697,11 @@ class AsyncJobVerifyScene(Scene):
         """Verify encoder flags, parallel encoder configuration, and FPS/speed telemetry."""
         # 1. Verify COMMON_ENCODER_CLI_ARGS
         self.assertIn("--silent", COMMON_ENCODER_CLI_ARGS)
-        self.assertIn("--max-inflight-encoders", COMMON_ENCODER_CLI_ARGS)
-        self.assertIn("4", COMMON_ENCODER_CLI_ARGS)
-        self.assertIn("preset=ultrafast", COMMON_ENCODER_CLI_ARGS)
-        self.assertIn("tune=fastdecode", COMMON_ENCODER_CLI_ARGS)
-        self.assertIn("threads=0", COMMON_ENCODER_CLI_ARGS)
 
-        # 2. Verify all quality presets include these optimizations
+        # 2. Verify all quality presets include --silent
         for preset_name, preset_cfg in QUALITY_PRESETS.items():
             cli_args = preset_cfg["cli_args"]
-            self.assertIn("--max-inflight-encoders", cli_args, f"{preset_name} missing --max-inflight-encoders")
-            self.assertIn("preset=ultrafast", cli_args, f"{preset_name} missing preset=ultrafast")
-            self.assertIn("tune=fastdecode", cli_args, f"{preset_name} missing tune=fastdecode")
-            self.assertIn("threads=0", cli_args, f"{preset_name} missing threads=0")
+            self.assertIn("--silent", cli_args, f"{preset_name} missing --silent")
 
         # 3. Verify shared video cache dir
         self.assertTrue(SHARED_VIDEOS_CACHE_DIR.exists())
