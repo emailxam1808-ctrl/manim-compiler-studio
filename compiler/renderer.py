@@ -92,6 +92,7 @@ TEX_BACKED_CLASSES: set[str] = {
 # 6. Working & cached Text.set_text(new_text) inside updaters
 MANIM_RUNTIME_LAUNCHER = (
     "import os, sys\n"
+    "os.environ['MANIM_PLUGINS'] = ''\n"
     "import numpy as np\n"
     "try:\n"
     "    import av\n"
@@ -114,6 +115,11 @@ MANIM_RUNTIME_LAUNCHER = (
     "import manim.utils.tex_file_writing as _tfw\n"
     "import manim.mobject.text.tex_mobject as _tm\n"
     "config['no_latex_cleanup'] = True\n"
+    "config['log_to_file'] = False\n"
+    "try:\n"
+    "    config['plugins'] = []\n"
+    "except Exception:\n"
+    "    pass\n"
     "try:\n"
     "    config['notify_outdated_version'] = False\n"
     "except Exception:\n"
@@ -344,6 +350,30 @@ def needs_vietnamese_tex(code: str) -> bool:
     return False
 
 
+def find_rendered_mp4(media_dir: Path, target_scene: str, fps: int = 30) -> Path | None:
+    """Locate the rendered scene MP4, checking predictable deterministic paths first in O(1)."""
+    deterministic = [
+        media_dir / "videos" / "scene_unit" / f"1080p{fps}" / f"{target_scene}.mp4",
+        media_dir / "videos" / "scene_unit" / f"{fps}fps" / f"{target_scene}.mp4",
+        media_dir / "videos" / "scene_unit" / f"1080p{fps}fps" / f"{target_scene}.mp4",
+        media_dir / f"{target_scene}.mp4",
+        media_dir / "scene_unit.mp4",
+    ]
+    for p in deterministic:
+        if p.is_file() and p.stat().st_size > 0:
+            return p
+    # Fallback with early-exit generator
+    first_candidate = None
+    for p in media_dir.rglob("*.mp4"):
+        if "partial_movie_files" in p.parts:
+            continue
+        if p.stem == target_scene:
+            return p
+        if first_candidate is None:
+            first_candidate = p
+    return first_candidate
+
+
 def resolve_manim_executable() -> str:
     """Locate the installed Manim CE executable."""
     candidates = [
@@ -449,14 +479,24 @@ def compile_and_render(
     scene_name: str | None = None,
     quality: str = "high",
     timeout_sec: int = 180,
+    precomputed_analysis: CompilationResult | None = None,
 ) -> CompilationResult:
     """Execute the full 5-phase Manim compilation pipeline and produce a 1080p MP4 artifact."""
     t0 = time.perf_counter()
     quality_key = quality if quality in QUALITY_PRESETS else "high"
     preset = QUALITY_PRESETS[quality_key]
 
-    # Phases 1, 2, 3: Static & Semantic & IR Lowering
-    result = analyze_manim_source(code, target_scene=scene_name, quality=quality_key)
+    # Phases 1, 2, 3: Static & Semantic & IR Lowering (reuse precomputed analysis if available)
+    if (
+        precomputed_analysis is not None
+        and precomputed_analysis.ok
+        and precomputed_analysis.scene_name
+        and (scene_name is None or precomputed_analysis.scene_name == scene_name)
+    ):
+        result = precomputed_analysis
+    else:
+        result = analyze_manim_source(code, target_scene=scene_name, quality=quality_key)
+
     if not result.ok or not result.scene_name:
         result.total_duration_ms = (time.perf_counter() - t0) * 1000.0
         _record_job(result)
@@ -567,20 +607,22 @@ def compile_and_render(
         script_path = tmp_dir / "scene_unit.py"
         media_dir = tmp_dir / "media"
         media_dir.mkdir(parents=True, exist_ok=True)
+        has_tex = any(cls_name in effective_code for cls_name in TEX_BACKED_CLASSES)
         try:
-            (SHARED_TEX_CACHE_DIR / "Tex").mkdir(parents=True, exist_ok=True)
-            (SHARED_TEX_CACHE_DIR / "texts").mkdir(parents=True, exist_ok=True)
+            if has_tex:
+                (SHARED_TEX_CACHE_DIR / "Tex").mkdir(parents=True, exist_ok=True)
+                (SHARED_TEX_CACHE_DIR / "texts").mkdir(parents=True, exist_ok=True)
+                if not (media_dir / "Tex").exists():
+                    (media_dir / "Tex").symlink_to(SHARED_TEX_CACHE_DIR / "Tex", target_is_directory=True)
+                if not (media_dir / "texts").exists():
+                    (media_dir / "texts").symlink_to(SHARED_TEX_CACHE_DIR / "texts", target_is_directory=True)
             shared_partial_dir = SHARED_VIDEOS_CACHE_DIR / "partial_movie_files"
             shared_partial_dir.mkdir(parents=True, exist_ok=True)
-            if not (media_dir / "Tex").exists():
-                (media_dir / "Tex").symlink_to(SHARED_TEX_CACHE_DIR / "Tex", target_is_directory=True)
-            if not (media_dir / "texts").exists():
-                (media_dir / "texts").symlink_to(SHARED_TEX_CACHE_DIR / "texts", target_is_directory=True)
-            for fps_dir in ("1080p30", "1080p60"):
-                partial_target = media_dir / "videos" / "scene_unit" / fps_dir / "partial_movie_files"
-                partial_target.parent.mkdir(parents=True, exist_ok=True)
-                if not partial_target.exists():
-                    partial_target.symlink_to(shared_partial_dir, target_is_directory=True)
+            fps_dir = f"1080p{preset.get('fps', 30)}"
+            partial_target = media_dir / "videos" / "scene_unit" / fps_dir / "partial_movie_files"
+            partial_target.parent.mkdir(parents=True, exist_ok=True)
+            if not partial_target.exists():
+                partial_target.symlink_to(shared_partial_dir, target_is_directory=True)
         except Exception:
             pass
 
@@ -729,14 +771,9 @@ def compile_and_render(
             _record_job(result)
             return result
 
-        # Find the rendered MP4 file in media_dir/videos (prioritize matching scene name)
-        all_mp4s = [
-            p
-            for p in media_dir.rglob("*.mp4")
-            if "partial_movie_files" not in p.parts
-        ]
-        mp4_candidates = [p for p in all_mp4s if p.stem == target_scene] or all_mp4s
-        if not mp4_candidates:
+        # Find the rendered MP4 file in media_dir (predictable direct paths checked first in O(1))
+        rendered_mp4 = find_rendered_mp4(media_dir, target_scene, preset.get("fps", 30))
+        if not rendered_mp4 or not rendered_mp4.is_file():
             result.ok = False
             result.status = "failed"
             result.diagnostics.append(
@@ -764,15 +801,16 @@ def compile_and_render(
 
         p5_start = time.perf_counter()
         job_dir.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(mp4_candidates[0], output_mp4)
+        shutil.copy2(rendered_mp4, output_mp4)
         output_py.write_text(code, encoding="utf-8")
-        try:
-            runtime_diag_file.write_text(
-                json.dumps([d.to_dict() for d in result.diagnostics], ensure_ascii=False, indent=2),
-                encoding="utf-8",
-            )
-        except Exception:
-            pass
+        if result.diagnostics:
+            try:
+                runtime_diag_file.write_text(
+                    json.dumps([d.to_dict() for d in result.diagnostics], ensure_ascii=False, indent=2),
+                    encoding="utf-8",
+                )
+            except Exception:
+                pass
         size_kb = max(1, output_mp4.stat().st_size // 1024)
         p5_ms = (time.perf_counter() - p5_start) * 1000.0
 
@@ -876,7 +914,13 @@ def start_async_compile_job(
 
     # Instant Cache Hit: return compiled MP4 immediately without spawning a thread
     if output_mp4.is_file() and output_mp4.stat().st_size > 0:
-        cached_res = compile_and_render(code, scene_name=target_scene, quality=quality_key, timeout_sec=timeout_sec)
+        cached_res = compile_and_render(
+            code,
+            scene_name=target_scene,
+            quality=quality_key,
+            timeout_sec=timeout_sec,
+            precomputed_analysis=static_res,
+        )
         res_dict = cached_res.to_dict()
         payload = {
             "ok": cached_res.ok,
@@ -927,6 +971,7 @@ def start_async_compile_job(
                 scene_name=target_scene,
                 quality=quality_key,
                 timeout_sec=timeout_sec,
+                precomputed_analysis=static_res,
             )
             res_dict = final_res.to_dict()
             with ASYNC_JOBS_LOCK:

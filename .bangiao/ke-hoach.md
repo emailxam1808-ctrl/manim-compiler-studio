@@ -1,66 +1,58 @@
-# KẾ HOẠCH THI CÔNG (PLANNER) - GIAO DIỆN & PHỐI MÀU CÚ PHÁP CHUẨN VS CODE CHO BỘ SOẠN THẢO CODE
+# BẢN KẾ HOẠCH THI CÔNG: TỐI ƯU HOÁ TỐC ĐỘ RENDER VIDEO (<150 DÒNG CODE TRONG 1-2 PHÚT)
 
 ## CÂU HỎI CÒN BỎ NGỎ
-*(Không có - Yêu cầu rõ ràng: Sao chép giao diện và bảng màu cú pháp chuẩn VS Code Dark+ cho vùng nhập code Manim để phân biệt trực quan các thành phần code: từ khóa, lớp, hàm, biến, chuỗi, số, chú thích).*
+*(Không có. Toàn bộ yêu cầu kỹ thuật và phạm vi tối ưu đã được phân tích rõ ràng từ codebase và cấu trúc hệ thống).*
 
 ---
 
-## 1. MỤC TIÊU & YÊU CẦU DỰ ÁN
-- **Mục tiêu**: Nâng cấp vùng nhập code trong ứng dụng Manim Strict Compiler Studio (`web/index.html`, `web/styles.css`, `web/app.js`) thành trình soạn thảo chuyên nghiệp mang giao diện và bảng màu đặc trưng của **Visual Studio Code (Dark+ / Default Dark Modern)**.
-- **Yêu cầu chi tiết**:
-  1. **Khung soạn thảo (Editor Surface)**:
-     - Nền đen chuẩn VS Code Dark+ (`#1e1e1e`), đường phân cách và thanh số dòng (`#1e1e1e` / `#252526`, viền phải `#2d2d2d`).
-     - Số dòng (line gutter): Màu xám mờ `#858585`, dòng đang hoạt động (active line) sáng nổi bật `#c6c6c6` và in đậm.
-     - Dòng hiện tại (Current Line Highlight): Đánh dấu nền nhẹ `rgba(255, 255, 255, 0.04)`.
-     - Vùng chọn văn bản (Selection): Màu xanh đặc trưng của VS Code `#264f78`.
-     - Con trỏ nhấp nháy (Caret): Màu bạc sáng `#aeafad` hoặc xanh `#528bff`.
-     - Font chữ: Font lập trình chuẩn VS Code (`"Cascadia Code", "Fira Code", "JetBrains Mono", Menlo, Monaco, "Courier New", monospace`), cỡ chữ `13.5px`, line-height `22px`.
-  2. **Bảng màu phân biệt thành phần cú pháp (VS Code Dark+ Syntax Highlighting)**:
-     - **Từ khóa điều khiển & định nghĩa** (`class`, `def`, `from`, `import`, `return`, `if`, `else`, `elif`, `for`, `while`, `in`, `is`, `not`, `and`, `or`, `as`, `try`, `except`, `finally`, `with`, `lambda`, `pass`, `raise`, `yield`): Hồng tím **`#c586c0`**.
-     - **Biến đặc biệt & Hằng số nội tại** (`self`, `cls`, `True`, `False`, `None`): Xanh dương **`#569cd6`**.
-     - **Lớp đối tượng & Kiểu dữ liệu Manim** (`Scene`, `ThreeDScene`, `Circle`, `Square`, `Text`, `MathTex`, `Dot`, `VGroup`, `Create`, `Transform`, `FadeIn`, `FadeOut`, `VMobject`, v.v.): Xanh ngọc lam **`#4ec9b0`**.
-     - **Tên hàm & Phương thức gọi** (`construct`, `play`, `wait`, `add`, `remove`, `set_text`, `shift`, `scale`, `next_to`, `move_to`, v.v.): Vàng nhạt **`#dcdcaa`**.
-     - **Tên biến & Tham số hàm** (`circle`, `square`, `radius=`, `color=`, `run_time=`, `side_length=`, v.v.): Xanh lam nhạt **`#9cdcfe`**.
-     - **Hằng số màu sắc Manim** (`RED`, `BLUE`, `GREEN`, `YELLOW`, `WHITE`, `BLACK`, `PURPLE`, `ORANGE`, `PINK`, `CYAN`, `MAGENTA`, `LIME`, `BLUE_C`, v.v.): Xanh thiên thanh **`#4fc1ff`**.
-     - **Số học** (số nguyên, số thực `0`, `1`, `1.2`, `2.0`, `0.5`, `30`, `1920`): Xanh rêu phấn **`#b5cea8`**.
-     - **Chuỗi văn bản** (`"..."`, `'...'`, `"""..."""`, `r"..."`, `f"..."`): Nâu cam ấm **`#ce9178`**.
-     - **Ký tự thoát chuỗi** (`\n`, `\t`, `\\`, `\"`, `\'`): Vàng hổ phách **`#d7ba7d`**.
-     - **Chú thích** (`# ...`): Xanh lá rừng **`#6a9955`** (in nghiêng `italic`).
-     - **Toán tử & Dấu câu** (`=`, `+`, `-`, `*`, `/`, `(`, `)`, `[`, `]`, `{`, `}`, `,`, `:`, `.`): Xám sáng **`#d4d4d4`**.
-  3. **Kiến trúc kỹ thuật**:
-     - Sử dụng mô hình lớp phủ đồng bộ hai tầng (Overlaid Syntax Layer): Lớp dưới `<pre id="codeHighlight"><code id="codeHighlightBody"></code></pre>` hiển thị các thẻ `<span>` tô màu, lớp trên `<textarea id="codeEditor">` trong suốt (`color: transparent; -webkit-text-fill-color: transparent`) giữ toàn vẹn 100% khả năng gõ, con trỏ, undo/redo native, copy/paste, tìm kiếm.
-     - Đồng bộ tuyệt đối kích thước font, line-height, padding, scroll (`scrollTop`, `scrollLeft`) giữa textarea, pre và line gutter.
-     - Không sử dụng CDN ngoài để đảm bảo ứng dụng hoạt động 100% offline, nhanh và an toàn tuyệt đối.
-     - **Tuân thủ quy tắc nghiêm ngặt**: Tuyệt đối không dùng CSS Gradients (`linear-gradient` / `radial-gradient`).
+## 1. MỤC TIÊU DỰ ÁN
+- **Mục tiêu chính**: Tối ưu hóa toàn diện thời gian kết xuất video Manim 1080p, đặc biệt cho các đoạn mã dưới 150 dòng code (chiếm >90% trường hợp sử dụng trong Playground), đảm bảo hoàn thành trong vòng **1 đến 2 phút** (trên máy chủ cloud) và **dưới 3-5 giây** (trên máy local).
+- **Loại bỏ triệt để các bước không cần thiết**:
+  1. Loại bỏ việc phân tích AST & Semantic lặp lại 2 lần (`analyze_manim_source`) giữa luồng async và worker thread.
+  2. Vô hiệu hóa quá trình quét plugin (`manim.plugins` entrypoint discovery) và kiểm tra cập nhật mạng của Manim CE khi khởi động.
+  3. Bỏ qua việc tạo symlink và thư mục bộ nhớ đệm LaTeX (`Tex`, `texts`) đối với các đoạn code không sử dụng `MathTex` / `Tex`.
+  4. Thay thế thuật toán duyệt cây thư mục đệ quy `rglob("*.mp4")` bằng việc kiểm tra trực tiếp đường dẫn xác định $O(1)$ của file MP4 đầu ra.
+  5. Hủy bỏ timer AST check debounce đang chờ khi người dùng nhấn nút Render trên giao diện web.
+  6. Áp dụng cơ chế polling lũy tiến (progressive polling: 300ms -> 500ms -> 800ms -> 1000ms) trên frontend giúp video hiển thị ngay khi vừa hoàn thành mà không phải chịu độ trễ chờ vòng lặp 1.2s.
+- **Ràng buộc bất biến**:
+  - Giữ nguyên chất lượng 1080p Full HD (1920×1080), không logo, không watermark.
+  - Tuân thủ tuyệt đối quy tắc KHÔNG SỬ DỤNG CSS GRADIENT trong `web/styles.css` và `web/index.html`.
+  - Bộ kiểm thử unit tests phải pass 100% không có hồi quy (regression).
 
 ---
 
-## 2. PHÂN CÔNG THI CÔNG TRONG DÂY CHUYỀN 4 AGENT
+## 2. NGUYÊN NHÂN GÂY TRỄ & CÁC BƯỚC KHÔNG CẦN THIẾT CẦN BỎ QUA
 
-### Giai đoạn 2: Coder (Kỹ sư thi công)
-1. **HTML ([`web/index.html`](file:///Users/huyhoang/Downloads/manim-compiler-studio/web/index.html))**:
-   - Tái cấu trúc vùng `.code-editor-surface`: Thêm thẻ `<div class="editor-scroll-container">` bao bọc `<pre id="codeHighlight" class="code-highlight mono"><code id="codeHighlightBody"></code></pre>` và `<textarea id="codeEditor">`.
-2. **CSS ([`web/styles.css`](file:///Users/huyhoang/Downloads/manim-compiler-studio/web/styles.css))**:
-   - Thiết lập giao diện màu tối đặc trưng VS Code Dark+ cho vùng soạn thảo: `#1e1e1e`, `#252526`, `#2d2d2d`.
-   - Thiết lập hệ thống token class màu: `.tok-keyword`, `.tok-self`, `.tok-type`, `.tok-function`, `.tok-param`, `.tok-var`, `.tok-constant`, `.tok-number`, `.tok-string`, `.tok-escape`, `.tok-comment`, `.tok-operator`, `.tok-punct`.
-   - Đồng bộ hoàn hảo `font-family`, `font-size`, `line-height`, `padding`, `tab-size: 4`, `white-space: pre`.
-3. **JS ([`web/app.js`](file:///Users/huyhoang/Downloads/manim-compiler-studio/web/app.js))**:
-   - Gọi Local AI `qwen_coder_generate` sinh bộ tokenizer phân tích cú pháp Python & Manim theo chuẩn VS Code Dark+.
-   - Cài đặt hàm `highlightPythonCode(source)` chuyển mã nguồn thành HTML tokens.
-   - Kết nối sự kiện `input`, `scroll`, `keyup`, `click` để render thời gian thực không độ trễ và đồng bộ thanh cuộn với line gutter.
-   - Cập nhật dòng active highlight theo vị trí con trỏ chuột.
-   - Ghi nhật ký thi công vào [`.bangiao/thay-doi.md`](file:///Users/huyhoang/Downloads/manim-compiler-studio/.bangiao/thay-doi.md).
+| Thành phần | Bước hiện tại gây chậm | Giải pháp tối ưu | Thời gian tiết kiệm dự kiến |
+| :--- | :--- | :--- | :--- |
+| **Worker Pipeline** | `start_async_compile_job` gọi `analyze_manim_source`, sau đó `compile_and_render` lại gọi `analyze_manim_source` lần 2. | Truyền `precomputed_analysis` vào `compile_and_render` để dùng lại trực tiếp. | ~10 - 25ms CPU |
+| **Manim CE Launcher** | Manim CE tự động duyệt toàn bộ entrypoint packages trên hệ thống tìm plugins + ghi log file ra đĩa. | Đặt `config['plugins'] = []`, `config['log_to_file'] = False`, `config['notify_outdated_version'] = False`. | ~200 - 450ms mỗi lần render |
+| **I/O Filesystem** | Luôn tạo thư mục & symlink `Tex` và `texts` cho mọi script kể cả script chỉ vẽ hình/Text. | Kiểm tra `needs_tex`: Nếu code $\le 150$ dòng không chứa `TEX_BACKED_CLASSES`, bỏ qua toàn bộ I/O TeX symlinks. | ~15 - 30ms I/O syscalls |
+| **Artifact Resolution** | Dùng `media_dir.rglob("*.mp4")` quét toàn bộ cây thư mục tạm. | Kiểm tra đường dẫn trực tiếp: `media/videos/scene_unit/1080p{fps}/{scene}.mp4` hoặc `media/{scene}.mp4` trước, chỉ fallback nếu cần. | ~10 - 50ms I/O traversal |
+| **Frontend Polling** | `web/app.js` chờ cố định `1200ms` giữa các lần kiểm tra trạng thái job. | Polling lũy tiến `300ms, 500ms, 800ms, 1000ms`. | Tiết kiệm ~700 - 900ms độ trễ hiển thị |
+| **Debounce Collision** | Nhấn Render khi debounce gõ phím chưa kích hoạt gây 2 request song song. | Hủy bỏ timer debounce AST ngay khi gọi `runFullCompileAndRender()`. | Giảm tải máy chủ & network lag |
 
-### Giai đoạn 3: Tester (Kiểm thử độc lập)
-1. Tạo test kiểm thử trong [`tests/test_compiler.py`](file:///Users/huyhoang/Downloads/manim-compiler-studio/tests/test_compiler.py):
-   - Kiểm tra cấu trúc DOM lớp phủ cú pháp trong `web/index.html`.
-   - Kiểm tra các class token chuẩn VS Code trong `web/styles.css`.
-   - Quét đảm bảo không vi phạm quy tắc cấm CSS gradient.
-   - Chạy toàn bộ 30+ tests hiện có và kiểm tra 100% pass.
-2. Ghi nhận kết quả vào [`.bangiao/ket-qua-test.md`](file:///Users/huyhoang/Downloads/manim-compiler-studio/.bangiao/ket-qua-test.md).
+---
 
-### Giai đoạn 4: Reviewer (Giám sát & Ký duyệt)
-1. Kiểm tra `git diff`.
-2. Rà soát độc lập bằng Local AI `qwen_coder_review` (Qwen2.5-Coder 7B).
-3. Xuất phán quyết ra [`.bangiao/danh-gia.md`](file:///Users/huyhoang/Downloads/manim-compiler-studio/.bangiao/danh-gia.md) (`PHAN QUYET: CHOT`).
-4. Commit trên nhánh `feature/manim-strict-compiler` và deploy cập nhật lên Fly.io `https://manimlocal.fly.dev`.
+## 3. PHẠM VI TỆP TIN CẦN CHỈNH SỬA
+1. `compiler/renderer.py`:
+   - Nâng cấp `compile_and_render` nhận tham số `precomputed_analysis: CompilationResult | None = None`.
+   - Bổ sung cấu hình vô hiệu hoá plugins, disk logging vào `MANIM_RUNTIME_LAUNCHER`.
+   - Tối ưu bước chuẩn bị workspace: Bỏ qua TeX cache symlink nếu code không dùng LaTeX.
+   - Thêm bộ định vị trực tiếp $O(1)$ cho file MP4 kết xuất trước khi quét `rglob`.
+   - Kết nối `start_async_compile_job` truyền trực tiếp `static_res` vào `compile_and_render`.
+2. `web/app.js`:
+   - Hủy bỏ `astDebounceTimer` trước khi render.
+   - Cải tiến vòng lặp polling sang dạng lũy tiến nhanh.
+3. `tests/test_compiler.py`:
+   - Thêm test case xác nhận tái sử dụng `precomputed_analysis`.
+   - Thêm test case kiểm tra việc bỏ qua TeX symlinks khi không có LaTeX.
+   - Thêm test case kiểm tra cơ chế định vị MP4 trực tiếp $O(1)$.
+   - Chạy toàn bộ test suite đảm bảo 100% pass.
+
+---
+
+## 4. KẾ HOẠCH BÀN GIAO CHO CODER
+- Coder (Agent 2) sẽ hiện thực chính xác các mục trong file kế hoạch này.
+- Dùng `qwen_coder_generate` để sinh các đoạn mã bổ trợ an toàn.
+- Sau khi hoàn thành, ghi nhật ký vào `.bangiao/thay-doi.md`.

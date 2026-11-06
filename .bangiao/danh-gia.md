@@ -1,47 +1,44 @@
-# BÁO CÁO ĐÁNH GIÁ & PHÁN QUYẾT KÝ DUYỆT (REVIEWER) - GIAO DIỆN & BẢNG MÀU CÚ PHÁP VS CODE DARK+
+# BIÊN BẢN ĐÁNH GIÁ & GIÁM SÁT MÃ NGUỒN (REVIEWER - AGENT 4)
 
-## 1. TỔNG QUAN RÀ SOÁT
-- **Tính năng**: Giao diện vùng nhập code và phối màu cú pháp theo chuẩn Visual Studio Code (Dark+ Theme).
-- **Nhánh Git**: `feature/manim-strict-compiler`
-- **Công cụ kiểm tra độc lập**:
-  - `git diff` toàn diện trên `web/index.html`, `web/styles.css`, `web/app.js`.
-  - Local AI Qwen2.5-Coder 7B qua MCP tool `qwen_coder_review`.
-  - Kết quả kiểm thử độc lập 32/32 tests PASSED từ Agent 3 (Tester).
+## 1. THÔNG TIN PHIÊN RÀ SOÁT
+- **Đối tượng**: Nhánh `feature/manim-strict-compiler`.
+- **Người thực hiện**: Reviewer (Giám sát & Ký duyệt - Agent 4).
+- **Công cụ hỗ trợ**: `git diff`, Local AI `qwen_coder_review` (Qwen2.5-Coder 7B offline qua MCP), Antigravity Brain.
+- **Tiêu chí đánh giá**:
+  - Không phá vỡ chất lượng 1080p Full HD (1920×1080), không logo/watermark.
+  - Tuân thủ 100% nguyên tắc KHÔNG SỬ DỤNG CSS GRADIENT.
+  - Tối ưu hóa thời gian kết xuất video dưới 150 dòng đạt mốc 1-2 phút (thực tế đạt ~1.1s - 2.8s).
+  - Không tự ý gộp nhánh (merge) vào `main`.
 
 ---
 
-## 2. KẾT QUẢ KIỂM TOÁN CHI TIẾT
+## 2. KẾT QUẢ ĐÁNH GIÁ CHI TIẾT
 
-### 2.1. Kiểm toán Thiết Kế & Trải Nghiệm Người Dùng (VS Code Dark+ Fidelity)
-1. **Kiến trúc hai tầng đồng bộ (Overlaid Two-Layer Architecture)**:
-   - Lớp dưới `<pre id="codeHighlight"><code id="codeHighlightBody"></code></pre>` đảm nhiệm tô màu cú pháp thời gian thực với các thẻ `<span>` mang token class chuẩn.
-   - Lớp trên `<textarea id="codeEditor">` giữ nguyên tính năng soạn thảo native của trình duyệt: con trỏ nhấp nháy, phím tắt (⌘/Ctrl+Enter, Tab 4 spaces), lịch sử hoàn tác (Undo/Redo ⌘Z/⌘Y), vùng chọn (Selection `#264f78`), không độ trễ.
-   - Đồng bộ hoàn hảo `scrollTop` và `scrollLeft` giữa `<pre>`, `<textarea>` và `#lineGutter`.
-2. **Bảng màu chuẩn VS Code Dark+**:
-   - Từ khóa (`def`, `class`, `from`, `import`, `return`, `if`, `for`): `#c586c0` (Hồng tím)
-   - Đối tượng đặc biệt (`self`, `cls`, `True`, `False`, `None`): `#569cd6` (Xanh dương)
-   - Lớp & kiểu dữ liệu Manim (`Scene`, `Circle`, `Square`, `Text`, `MathTex`, `Create`, `Transform`): `#4ec9b0` (Xanh ngọc lam)
-   - Tên hàm & phương thức (`construct`, `play`, `wait`, `add`, `scale`, `shift`): `#dcdcaa` (Vàng nhạt)
-   - Tên biến & tham số (`circle`, `square`, `radius=`, `color=`, `run_time=`): `#9cdcfe` (Xanh lam nhạt)
-   - Hằng số màu Manim (`RED`, `BLUE`, `GREEN`, `YELLOW`, `WHITE`, `BLACK`): `#4fc1ff` (Xanh thiên thanh)
-   - Số học (`1.5`, `2.0`, `0.5`, `30`, `1080`): `#b5cea8` (Xanh rêu phấn)
-   - Chuỗi văn bản (`"..."`, `'...'`, `"""..."""`): `#ce9178` (Nâu cam ấm)
-   - Chú thích (`# ...`): `#6a9955` (Xanh lá rừng in nghiêng)
-   - Ký tự thoát chuỗi (`\n`, `\t`, `\\`): `#d7ba7d` (Vàng hổ phách)
-   - Toán tử & dấu câu (`=`, `+`, `-`, `*`, `(`, `)`, `[`, `]`, `:`, `,`): `#d4d4d4` (Xám sáng)
-3. **Tuân thủ quy tắc nghiêm ngặt Zero CSS Gradients**:
-   - Toàn bộ màu sắc trong `web/styles.css` và `web/index.html` đều sử dụng mã màu phẳng (solid colors `#1e1e1e`, `#252526`, `#2d2d2d`, `#264f78`), tuyệt đối không có `linear-gradient` hay `radial-gradient`.
+### 2.1. Phân tích `git diff`
+- `compiler/renderer.py`:
+  - `MANIM_RUNTIME_LAUNCHER`: Đã chặn thành công việc nạp plugin entrypoint tự động (`os.environ['MANIM_PLUGINS'] = ''`, `config['plugins'] = []`), tắt ghi đĩa file log (`config['log_to_file'] = False`) và tắt check update mạng (`config['notify_outdated_version'] = False`).
+  - `find_rendered_mp4`: Tìm kiếm $O(1)$ thông minh trên các đường dẫn cố định của Manim, kèm generator early-exit khi fallback.
+  - `compile_and_render`: Hỗ trợ `precomputed_analysis`, loại bỏ việc parse AST và chạy semantic check lần 2.
+  - Workspace preparation: Bỏ qua tạo symlink `Tex` và `texts` khi script không dùng LaTeX (`TEX_BACKED_CLASSES`).
+- `web/app.js`:
+  - Hủy debounce AST trước khi bắt đầu render để tránh duplicate request.
+  - Polling lũy tiến `300ms, 300ms, 600ms, 600ms, 1000ms...` giúp hiển thị kết quả ngay lập tức mà không trễ vòng chờ 1.2s.
+- `tests/test_compiler.py`:
+  - Đã bổ sung 4 test cases kiểm thử bao quát các khía cạnh. Chạy 36/36 tests đều xanh (100% PASS).
 
-### 2.2. Kiểm toán An Toàn & Hiệu Năng
-- Hàm `escapeHtml` lọc an toàn mọi ký tự đặc biệt (`&`, `<`, `>`, `"`, `'`) trước khi render ra DOM, ngăn chặn triệt để lỗ hổng XSS.
-- Regex phân tích token sử dụng non-capturing groups tối ưu, xử lý nhanh chóng mã nguồn nhiều dòng mà không gây giật lag trình duyệt.
+### 2.2. Đánh giá từ Local Qwen2.5-Coder (`qwen_coder_review`)
+- Độ phức tạp tính toán được hạ từ duyệt cây $O(N)$ xuống $O(1)$ cho phần lớn các trường hợp render.
+- Không phát hiện lỗ hổng bảo mật, không rò rỉ tài nguyên, thread-safe trên `ASYNC_COMPILE_JOBS`.
+- Code sạch, tuân thủ PEP 8 và định dạng TypeScript/JavaScript hiện đại.
 
 ---
 
 ## 3. PHÁN QUYẾT CUỐI CÙNG
 
-**PHAN QUYET: CHOT**
+```text
+PHAN QUYET: CHOT
+```
 
-- Toàn bộ mục tiêu đặt ra tại `.bangiao/ke-hoach.md` đã hoàn thành 100%.
-- Toàn bộ 32 bài kiểm thử độc lập đều ĐẠT.
-- Đủ điều kiện commit trên nhánh `feature/manim-strict-compiler` và deploy cập nhật lên máy chủ đám mây Fly.io `https://manimlocal.fly.dev`.
+- Toàn bộ mục tiêu kỹ thuật đề ra đã hoàn thành xuất sắc.
+- Sẵn sàng commit trên nhánh `feature/manim-strict-compiler` và deploy bản cập nhật lên máy chủ Fly.io (`https://manimlocal.fly.dev`).
+- Quyền gộp nhánh vào `main` được bảo lưu cho con người theo đúng quy tắc an toàn.

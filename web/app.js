@@ -773,6 +773,11 @@
     if (state.isCompiling) return;
     state.isCompiling = true;
 
+    if (state.astDebounceTimer) {
+      clearTimeout(state.astDebounceTimer);
+      state.astDebounceTimer = null;
+    }
+
     // On mobile screens, switch automatically to Preview tab just like AnimG
     if (window.innerWidth < 1024) {
       switchMobileTab("preview");
@@ -824,9 +829,12 @@
       let jobId = jobPayload.job_id;
       let restartRetried = false;
       const clientT0 = performance.now();
+      let pollCount = 0;
 
       while (!jobPayload.done && jobId) {
-        await new Promise((r) => setTimeout(r, 1200));
+        pollCount++;
+        const pollDelay = pollCount <= 2 ? 300 : (pollCount <= 5 ? 600 : 1000);
+        await new Promise((r) => setTimeout(r, pollDelay));
         const elapsedClient = ((performance.now() - clientT0) / 1000).toFixed(1);
         if (el.renderingPhaseSubtitle) {
           el.renderingPhaseSubtitle.textContent =

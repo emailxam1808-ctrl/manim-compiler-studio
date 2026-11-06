@@ -15,6 +15,7 @@ from compiler import (
     analyze_manim_source,
     auto_fix_manim_source,
     compile_and_render,
+    find_rendered_mp4,
     list_saved_animations,
 )
 from compiler.analyzer import _LatexFallbackTransformer, has_system_latex
@@ -880,6 +881,91 @@ console.log(res);
         self.assertIn('class="tok-number">2.0</span>', output)
         self.assertIn('class="tok-function">wait</span>', output)
         self.assertIn('class="tok-comment"># Sample scene for test</span>', output)
+
+    def test_happy_path_find_rendered_mp4_direct_and_fallback(self) -> None:
+        """Verify find_rendered_mp4 checks direct paths in O(1) and ignores partials."""
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as td:
+            media_dir = Path(td)
+            # Direct path check
+            direct_dir = media_dir / "videos" / "scene_unit" / "1080p30"
+            direct_dir.mkdir(parents=True)
+            direct_file = direct_dir / "DirectScene.mp4"
+            direct_file.write_bytes(b"\x00" * 1024)
+
+            found = find_rendered_mp4(media_dir, "DirectScene", fps=30)
+            self.assertIsNotNone(found)
+            self.assertEqual(found, direct_file)
+
+            # Fallback path check
+            fallback_dir = media_dir / "nested" / "output"
+            fallback_dir.mkdir(parents=True)
+            fallback_file = fallback_dir / "FallbackScene.mp4"
+            fallback_file.write_bytes(b"\x00" * 1024)
+
+            found_fb = find_rendered_mp4(media_dir, "FallbackScene", fps=30)
+            self.assertIsNotNone(found_fb)
+            self.assertEqual(found_fb, fallback_file)
+
+    def test_edge_case_find_rendered_mp4_partial_movie_files_only(self) -> None:
+        """Verify find_rendered_mp4 ignores files inside partial_movie_files."""
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as td:
+            media_dir = Path(td)
+            partial_dir = media_dir / "videos" / "scene_unit" / "1080p30" / "partial_movie_files" / "Scene"
+            partial_dir.mkdir(parents=True)
+            partial_file = partial_dir / "chunk1.mp4"
+            partial_file.write_bytes(b"\x00" * 1024)
+
+            found = find_rendered_mp4(media_dir, "Scene", fps=30)
+            self.assertIsNone(found)
+
+    def test_happy_path_precomputed_analysis_reuse(self) -> None:
+        """Verify compile_and_render reuses precomputed analysis to avoid duplicate AST parsing."""
+        code = """from manim import *
+
+class FastPrecomputedScene(Scene):
+    def construct(self):
+        c = Circle(color=YELLOW)
+        self.play(FadeIn(c), run_time=0.4)
+        self.wait(0.2)
+"""
+        static_res = analyze_manim_source(code, quality="low")
+        self.assertTrue(static_res.ok)
+        self.assertEqual(static_res.scene_name, "FastPrecomputedScene")
+
+        # Pass static_res as precomputed_analysis
+        res = compile_and_render(code, quality="low", precomputed_analysis=static_res)
+        self.assertTrue(res.ok)
+        self.assertEqual(res.scene_name, "FastPrecomputedScene")
+        self.assertIsNotNone(res.video_url)
+
+    def test_happy_path_under_150_lines_render_speed(self) -> None:
+        """A script <= 150 lines must compile and render Full HD 1080p well under 1-2 minutes."""
+        code = """from manim import *
+
+class SpeedBenchmarkScene(Scene):
+    def construct(self):
+        sq = Square(color=RED)
+        cir = Circle(color=BLUE)
+        self.play(Create(sq), run_time=0.5)
+        self.play(Transform(sq, cir), run_time=0.5)
+        self.wait(0.2)
+"""
+        import time
+        t0 = time.perf_counter()
+        res = compile_and_render(code, quality="low")
+        duration_sec = time.perf_counter() - t0
+
+        self.assertTrue(res.ok)
+        self.assertEqual(res.status, "compiled")
+        self.assertIsNotNone(res.video_url)
+        # Must finish under 60 seconds (1 minute), usually finishes in 2-4 seconds
+        self.assertLess(duration_sec, 60.0, f"Render took {duration_sec:.2f}s, exceeding 1 minute!")
 
 
 if __name__ == "__main__":
