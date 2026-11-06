@@ -3,11 +3,11 @@
 
 from __future__ import annotations
 
+import importlib.metadata
 import json
 import mimetypes
 import os
 import re
-import subprocess
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -21,7 +21,9 @@ from compiler import (
     auto_fix_manim_source,
     compile_and_render,
     generate_manim_from_prompt,
+    get_async_compile_job_status,
     list_saved_animations,
+    start_async_compile_job,
 )
 from compiler.analyzer import has_system_latex
 from compiler.diagnostics import COMPILER_RULES
@@ -48,11 +50,13 @@ ANIMG_LOGO_SVG = """<?xml version="1.0" encoding="UTF-8"?>
 
 def _get_manim_version() -> str:
     try:
-        bin_path = resolve_manim_executable()
-        proc = subprocess.run([bin_path, "--version"], capture_output=True, text=True, timeout=5, check=False)
-        return (proc.stdout or proc.stderr or "Manim CE").strip().splitlines()[0]
+        return f"Manim Community v{importlib.metadata.version('manim')}"
     except Exception:
-        return "Unavailable"
+        try:
+            resolve_manim_executable()
+            return "Manim Community v0.18+"
+        except Exception:
+            return "Unavailable"
 
 
 MANIM_VERSION_STR = _get_manim_version()
@@ -84,13 +88,54 @@ class ManimCompilerRequestHandler(BaseHTTPRequestHandler):
     def do_OPTIONS(self) -> None:
         self.send_response(HTTPStatus.NO_CONTENT)
         self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Methods", "GET, HEAD, POST, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+        self.end_headers()
+
+    def do_HEAD(self) -> None:
+        parsed = urlparse(self.path)
+        path = parsed.path
+        if path.startswith("/api/artifacts/"):
+            rel = path[len("/api/artifacts/") :]
+            if ".." not in rel and not rel.startswith("/"):
+                target_file = (ARTIFACTS_DIR / rel).resolve()
+                if str(target_file).startswith(str(ARTIFACTS_DIR.resolve())) and target_file.is_file():
+                    ctype = "text/x-python; charset=utf-8" if target_file.suffix.lower() == ".py" else "video/mp4"
+                    self.send_response(HTTPStatus.OK)
+                    self.send_header("Content-Type", ctype)
+                    self.send_header("Accept-Ranges", "bytes")
+                    self.send_header("Content-Length", str(target_file.stat().st_size))
+                    self.end_headers()
+                    return
+            self.send_response(HTTPStatus.NOT_FOUND)
+            self.end_headers()
+            return
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Access-Control-Allow-Origin", "*")
         self.end_headers()
 
     def do_GET(self) -> None:
         parsed = urlparse(self.path)
         path = parsed.path
+
+        if path.startswith("/api/compile/status/"):
+            job_id = path[len("/api/compile/status/") :].strip("/")
+            status_payload = get_async_compile_job_status(job_id)
+            if status_payload.get("result") and isinstance(status_payload["result"], dict):
+                res_dict = status_payload["result"]
+                res_dict["resolution"] = "1920x1080"
+                res_dict["saved_dir"] = str(SAVED_ANIMATIONS_DIR)
+                if not res_dict.get("ok"):
+                    diags = res_dict.get("diagnostics") or []
+                    first_err = next((d for d in diags if d.get("severity") == "error"), None)
+                    res_dict["error"] = (
+                        f"[{first_err['code']}] Line {first_err['line']}: {first_err['message']}"
+                        if first_err
+                        else (res_dict.get("compiler_stderr") or "Render failed.")
+                    )
+            self._send_json(status_payload)
+            return
 
         if path == "/logo.svg":
             raw = ANIMG_LOGO_SVG.encode("utf-8")
@@ -267,6 +312,32 @@ class ManimCompilerRequestHandler(BaseHTTPRequestHandler):
             payload = res.to_dict()
             payload["resolution"] = "1920x1080"
             self._send_json(payload)
+            return
+
+        if path == "/api/compile/start":
+            code = str(body.get("code", ""))
+            scene_name = body.get("scene_name")
+            quality = str(body.get("quality", "low"))
+            timeout_sec = int(body.get("timeout_sec", 600))
+            job_payload = start_async_compile_job(
+                code,
+                scene_name=scene_name,
+                quality=quality,
+                timeout_sec=timeout_sec,
+            )
+            if job_payload.get("result") and isinstance(job_payload["result"], dict):
+                res_dict = job_payload["result"]
+                res_dict["resolution"] = "1920x1080"
+                res_dict["saved_dir"] = str(SAVED_ANIMATIONS_DIR)
+                if not res_dict.get("ok"):
+                    diags = res_dict.get("diagnostics") or []
+                    first_err = next((d for d in diags if d.get("severity") == "error"), None)
+                    res_dict["error"] = (
+                        f"[{first_err['code']}] Line {first_err['line']}: {first_err['message']}"
+                        if first_err
+                        else (res_dict.get("compiler_stderr") or "Render failed.")
+                    )
+            self._send_json(job_payload)
             return
 
         if path in {"/api/compile/render", "/api/playground/render", "/api/public/compile"}:

@@ -522,6 +522,171 @@ class BadLatexScene(Scene):
             self.assertNotIn(forbidden, css_text, f"Forbidden gradient {forbidden} found in styles.css")
             self.assertNotIn(forbidden, html_text, f"Forbidden gradient {forbidden} found in index.html")
 
+    def test_edge_case_wildcard_imports_walrus_and_match_case(self) -> None:
+        """Wildcard imports (from math/numpy import *), walrus :=, match/case, and module-level if/try pass."""
+        code = """from manim import *
+from math import *
+from numpy import *
+
+if True:
+    GLOBAL_RADIUS = 1.5
+
+class AdvancedPythonSyntaxScene(Scene):
+    def construct(self):
+        vals = [y for x in [1, 2, 3] if (y := sin(x) + cos(x)) > -5]
+        mode = "circle"
+        match mode:
+            case "circle" as kind:
+                shape = Circle(radius=GLOBAL_RADIUS, color=PURE_CYAN)
+            case _:
+                shape = Square()
+        arr = linspace(0, 1, 5)
+        self.play(Create(shape), run_time=0.4)
+"""
+        res = analyze_manim_source(code, quality="low")
+        errors = [d for d in res.diagnostics if d.severity == "error"]
+        self.assertTrue(res.ok, f"Expected 0 errors, got: {errors}")
+        self.assertEqual(res.scene_name, "AdvancedPythonSyntaxScene")
+
+    def test_edge_case_custom_base_scene_and_helper_methods(self) -> None:
+        """Transitive Scene inheritance, class attributes, and helper methods calling self.play must pass."""
+        code = """from manim import *
+
+class BaseLabScene(Scene):
+    THEME_COLOR = TEAL
+
+    def play_intro(self, mob):
+        self.play(Create(mob), run_time=0.5)
+        self.wait(0.2)
+
+class DerivedPhysicsScene(BaseLabScene):
+    def build_circle(self):
+        return Circle(radius=1.0, color=self.THEME_COLOR)
+
+    def construct(self):
+        c = self.build_circle()
+        self.play_intro(c)
+"""
+        res = analyze_manim_source(code, target_scene="DerivedPhysicsScene", quality="low")
+        errors = [d for d in res.diagnostics if d.severity == "error"]
+        self.assertTrue(res.ok, f"Expected 0 errors for transitive Scene & helper methods, got: {errors}")
+        self.assertEqual(res.scene_name, "DerivedPhysicsScene")
+        self.assertGreaterEqual(len(res.timeline), 1)
+
+    def test_edge_case_linear_transformation_scene_matrix_beats(self) -> None:
+        """LinearTransformationScene using self.apply_matrix and self.add_vector must not trigger MC010."""
+        code = """from manim import *
+
+class MatrixShearScene(LinearTransformationScene):
+    def construct(self):
+        self.add_vector([1, 2])
+        self.apply_matrix([[1, 1], [0, 1]])
+        self.wait(0.2)
+"""
+        res = analyze_manim_source(code, quality="low")
+        errors = [d for d in res.diagnostics if d.severity == "error"]
+        self.assertTrue(res.ok, f"Expected LinearTransformationScene to pass, got: {errors}")
+        self.assertGreaterEqual(len(res.timeline), 2)
+
+    def test_happy_path_runtime_accelerators_set_text_and_dense_curves(self) -> None:
+        """Verify runtime accelerators: Text.set_text in updater, DecimalNumber, dense curves & Polygon."""
+        code = r"""from manim import *
+import numpy as np
+
+class RuntimeAcceleratorVerify(Scene):
+    def construct(self):
+        tracker = ValueTracker(0.0)
+        status = Text("Pha 1: Khởi động", font_size=28, color=CYAN).to_edge(UP)
+        num = DecimalNumber(0.0, num_decimal_places=1, unit=" cm", font_size=26, color=YELLOW).next_to(status, DOWN)
+
+        def update_hud(m):
+            t = tracker.get_value()
+            if t < 0.5:
+                status.set_text("Pha 1: Nạp nước")
+            else:
+                status.set_text("Pha 2: Xả tràn")
+            num.set_value(t * 10.0)
+
+        status.add_updater(update_hud)
+        xs = np.linspace(-2, 2, 250)
+        pts = [np.array([x, 0.3 * np.sin(3 * x), 0.0]) for x in xs]
+        wave = VMobject(color=CYAN)
+        wave.set_points_smoothly(pts)
+        poly_verts = [np.array([-2.0, -1.5, 0.0])] + pts + [np.array([2.0, -1.5, 0.0])]
+        water = Polygon(*poly_verts, fill_color=BLUE, fill_opacity=0.4, stroke_width=0)
+
+        self.add(status, num, water, wave)
+        self.play(tracker.animate.set_value(1.0), run_time=0.5, rate_func=linear)
+        status.remove_updater(update_hud)
+        self.wait(0.1)
+"""
+        res = compile_and_render(code, scene_name="RuntimeAcceleratorVerify", quality="low")
+        self.assertTrue(res.ok, f"RuntimeAcceleratorVerify render failed: {res.compiler_stderr}")
+        self.assertEqual(res.status, "compiled")
+
+    def test_async_compile_api_and_head_requests(self) -> None:
+        """Verify POST /api/compile/start, GET /api/compile/status/<job_id>, and HTTP HEAD requests."""
+        import time as _time
+
+        code = """from manim import *
+
+class AsyncJobVerifyScene(Scene):
+    def construct(self):
+        sq = Square(side_length=1.4, color=GREEN)
+        self.play(Create(sq), run_time=0.4)
+        self.wait(0.1)
+"""
+        httpd = create_server("127.0.0.1", 0)
+        port = httpd.server_address[1]
+        thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+        thread.start()
+        try:
+            base = f"http://127.0.0.1:{port}"
+
+            # 1. Verify HEAD request on /vi/playground returns 200 OK
+            head_req = Request(f"{base}/vi/playground", method="HEAD")
+            with urlopen(head_req, timeout=5) as head_resp:
+                self.assertEqual(head_resp.status, 200)
+
+            # 2. Start async compile job
+            start_req = Request(
+                f"{base}/api/compile/start",
+                data=json.dumps({"code": code, "scene_name": "AsyncJobVerifyScene", "quality": "low"}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urlopen(start_req, timeout=10) as resp:
+                job_data = json.loads(resp.read().decode("utf-8"))
+                self.assertTrue(job_data["ok"])
+                job_id = job_data["job_id"]
+                self.assertTrue(job_id)
+
+            # 3. Poll /api/compile/status/<job_id> until done
+            final_result = job_data.get("result")
+            deadline = _time.time() + 60.0
+            while not job_data.get("done") and _time.time() < deadline:
+                _time.sleep(0.3)
+                with urlopen(f"{base}/api/compile/status/{job_id}", timeout=5) as poll_resp:
+                    job_data = json.loads(poll_resp.read().decode("utf-8"))
+                    if job_data.get("done"):
+                        final_result = job_data.get("result")
+                        break
+
+            self.assertIsNotNone(final_result, "Async job did not complete in time")
+            self.assertTrue(final_result["ok"])
+            self.assertEqual(final_result["status"], "compiled")
+            self.assertIn("/api/artifacts/", final_result["video_url"])
+
+            # 4. Verify HEAD request on rendered MP4 artifact
+            art_head = Request(f"{base}{final_result['video_url']}", method="HEAD")
+            with urlopen(art_head, timeout=5) as art_resp:
+                self.assertEqual(art_resp.status, 200)
+                self.assertEqual(art_resp.headers.get("Content-Type"), "video/mp4")
+                self.assertGreater(int(art_resp.headers.get("Content-Length", "0")), 1000)
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()

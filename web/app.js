@@ -115,7 +115,7 @@
     templates: [],
     savedAnimations: [],
     currentTemplateId: "shape_transformation",
-    quality: "high", // Default 1080p 60fps
+    quality: "low", // Default 1080p 30fps (Fast Full HD)
     selectedScene: "",
     diagnostics: [],
     symbols: [],
@@ -622,31 +622,82 @@
     el.videoEmptyState.classList.add("hidden");
     el.videoErrorOverlay.classList.add("hidden");
     el.videoRenderingOverlay.classList.remove("hidden");
+    if (el.renderingPhaseSubtitle) {
+      el.renderingPhaseSubtitle.textContent = t("common.renderingTakeMoment");
+    }
+
+    const requestBody = {
+      code: el.codeEditor.value,
+      scene_name: el.sceneSelect.value || null,
+      quality: state.quality,
+    };
 
     try {
-      const resp = await fetch("/api/playground/render", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          code: el.codeEditor.value,
-          scene_name: el.sceneSelect.value || null,
-          quality: state.quality,
-        }),
-      });
+      const startJob = async () => {
+        const resp = await fetch("/api/compile/start", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(requestBody),
+        });
+        const raw = await resp.text();
+        return JSON.parse(raw);
+      };
 
-      const rawText = await resp.text();
-      let data;
+      let jobPayload;
       try {
-        data = JSON.parse(rawText);
-      } catch (parseErr) {
-        if (!resp.ok) {
-          throw new Error(
-            `Máy chủ phản hồi mã lỗi HTTP ${resp.status} (${resp.statusText || "Gián đoạn mạng"}).\n` +
-            `Gợi ý: Hoạt ảnh thời lượng dài có thể mất nhiều thời gian render hơn trên máy chủ đám mây.\n` +
-            `👉 Hãy chuyển sang chế độ "1080p · 30 FPS (Nhanh)" ở góc trên để tăng tốc độ kết xuất gấp đôi.`
-          );
+        jobPayload = await startJob();
+      } catch (firstErr) {
+        // Automatic retry once if cloud machine was waking up or restarting
+        await new Promise((r) => setTimeout(r, 1500));
+        jobPayload = await startJob();
+      }
+
+      if (jobPayload.partial_result) {
+        applyCompilerResponse(jobPayload.partial_result, false);
+      }
+
+      let data = jobPayload.result || null;
+      let jobId = jobPayload.job_id;
+      let restartRetried = false;
+      const clientT0 = performance.now();
+
+      while (!jobPayload.done && jobId) {
+        await new Promise((r) => setTimeout(r, 1200));
+        const elapsedClient = ((performance.now() - clientT0) / 1000).toFixed(1);
+        if (el.renderingPhaseSubtitle) {
+          el.renderingPhaseSubtitle.textContent =
+            `Đang kết xuất video hoạt ảnh chuẩn 1080p (1920×1080)… ${elapsedClient}s`;
         }
-        throw new Error(`Dữ liệu phản hồi từ máy chủ không hợp lệ:\n${rawText.slice(0, 300)}`);
+
+        let statusPayload = null;
+        try {
+          const pollResp = await fetch(`/api/compile/status/${encodeURIComponent(jobId)}`);
+          const pollText = await pollResp.text();
+          statusPayload = JSON.parse(pollText);
+        } catch (pollErr) {
+          // Transient network blip during polling; continue polling
+          continue;
+        }
+
+        if (statusPayload.status === "not_found" && !restartRetried) {
+          restartRetried = true;
+          jobPayload = await startJob();
+          jobId = jobPayload.job_id;
+          if (jobPayload.done && jobPayload.result) {
+            data = jobPayload.result;
+            break;
+          }
+          continue;
+        }
+
+        if (statusPayload.done) {
+          data = statusPayload.result;
+          break;
+        }
+      }
+
+      if (!data) {
+        throw new Error("Không nhận được kết quả từ trình biên dịch Manim.");
       }
 
       applyCompilerResponse(data, true);
@@ -704,6 +755,9 @@
       el.compileSpinner.classList.add("hidden");
       el.compilePlayIcon.classList.remove("hidden");
       el.compileBtnLabel.textContent = t("common.render");
+      if (el.renderingPhaseSubtitle) {
+        el.renderingPhaseSubtitle.textContent = t("common.renderingTakeMoment");
+      }
     }
   }
 

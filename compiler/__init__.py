@@ -9,7 +9,13 @@ from .diagnostics import (
     SymbolEntry,
     TimelineBeat,
 )
-from .renderer import SAVED_ANIMATIONS_DIR, compile_and_render, list_saved_animations
+from .renderer import (
+    SAVED_ANIMATIONS_DIR,
+    compile_and_render,
+    get_async_compile_job_status,
+    list_saved_animations,
+    start_async_compile_job,
+)
 from .templates import MANIM_TEMPLATES, generate_manim_from_prompt, get_template_by_id
 
 __all__ = [
@@ -23,6 +29,8 @@ __all__ = [
     "analyze_manim_source",
     "auto_fix_manim_source",
     "compile_and_render",
+    "start_async_compile_job",
+    "get_async_compile_job_status",
     "list_saved_animations",
     "MANIM_TEMPLATES",
     "get_template_by_id",

@@ -1,0 +1,15 @@
+version: '3.8'
+
+services:
+  animg-studio:
+    build: .
+    container_name: animg-manim-studio
+    restart: unless-stopped
+    ports:
+      - "8765:8765"
+    volumes:
+      - ./saved_animations:/app/saved_animations
+      - ./manim_builds:/app/.manim_builds
+    environment:
+      - MANIM_STUDIO_HOST=0.0.0.0
+      - MANIM_STUDIO_PORT=8765

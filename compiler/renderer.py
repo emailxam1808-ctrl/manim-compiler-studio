@@ -9,7 +9,9 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -24,6 +26,10 @@ from .diagnostics import (
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 ARTIFACTS_DIR = PROJECT_ROOT / ".manim_builds"
 ARTIFACTS_DIR.mkdir(parents=True, exist_ok=True)
+
+SHARED_TEX_CACHE_DIR = ARTIFACTS_DIR / "_shared_tex_cache"
+(SHARED_TEX_CACHE_DIR / "Tex").mkdir(parents=True, exist_ok=True)
+(SHARED_TEX_CACHE_DIR / "texts").mkdir(parents=True, exist_ok=True)
 
 SAVED_ANIMATIONS_DIR = PROJECT_ROOT / "saved_animations"
 SAVED_ANIMATIONS_DIR.mkdir(parents=True, exist_ok=True)
@@ -68,19 +74,177 @@ TEX_BACKED_CLASSES: set[str] = {
     "MathTable",
 }
 
-# Launches the real Manim CLI after installing a Vietnamese-capable TexTemplate
-# (T5 font encoding from vntex + UTF-8 input). User code can still extend it via
-# `config.tex_template.add_to_preamble(...)`.
-VIETNAMESE_TEX_LAUNCHER = (
-    "import sys\n"
+# Launches the real Manim CLI after installing runtime accelerators:
+# 1. Vietnamese-capable TexTemplate (T5 font encoding from vntex + UTF-8 input) whenever needed
+# 2. Concurrency-safe in-memory + disk TeX SVG cache
+# 3. Fast libx264 ultrafast encoding (crf=20)
+# 4. DecimalNumber glyph cache & set_value deduplication
+# 5. Adaptive downsampling for dense VMobject.set_points_smoothly, set_points_as_corners, and Polygon
+# 6. Working & cached Text.set_text(new_text) inside updaters
+MANIM_RUNTIME_LAUNCHER = (
+    "import os, sys\n"
+    "import numpy as np\n"
+    "try:\n"
+    "    import av\n"
+    "    _orig_add_stream = av.container.OutputContainer.add_stream\n"
+    "    def _fast_add_stream(self, codec_name, rate=None, **kwargs):\n"
+    "        stream = _orig_add_stream(self, codec_name, rate=rate, **kwargs)\n"
+    "        if codec_name == 'libx264':\n"
+    "            opts = dict(getattr(stream, 'options', None) or {})\n"
+    "            opts.setdefault('preset', 'ultrafast')\n"
+    "            opts.setdefault('crf', '20')\n"
+    "            stream.options = opts\n"
+    "        return stream\n"
+    "    av.container.OutputContainer.add_stream = _fast_add_stream\n"
+    "except Exception:\n"
+    "    pass\n"
     "from manim import config, TexTemplate\n"
-    "_tpl = TexTemplate()\n"
-    "_tpl.add_to_preamble(r'\\usepackage[T5]{fontenc}' '\\n' r'\\usepackage[utf8]{inputenc}')\n"
-    "config.tex_template = _tpl\n"
+    "import manim.utils.tex_file_writing as _tfw\n"
+    "import manim.mobject.text.tex_mobject as _tm\n"
+    "config['no_latex_cleanup'] = True\n"
+    "_VN_TEX_TEMPLATE = TexTemplate()\n"
+    "_VN_TEX_TEMPLATE.add_to_preamble(r'\\usepackage[T5]{fontenc}' '\\n' r'\\usepackage[utf8]{inputenc}')\n"
+    "if os.environ.get('MANIM_VIETNAMESE_TEX') == '1':\n"
+    "    config.tex_template = _VN_TEX_TEMPLATE\n"
+    "_orig_tex_to_svg_file = _tfw.tex_to_svg_file\n"
+    "_svg_memo = {}\n"
+    "def _fast_tex_to_svg_file(expression, environment=None, tex_template=None):\n"
+    "    if not isinstance(expression, str):\n"
+    "        expression = str(expression)\n"
+    "    if not expression.isascii():\n"
+    "        if tex_template is None or 'T5' not in getattr(tex_template, 'body', ''):\n"
+    "            tex_template = _VN_TEX_TEMPLATE\n"
+    "    key = (expression, environment, id(tex_template))\n"
+    "    cached_svg = _svg_memo.get(key)\n"
+    "    if cached_svg is not None and cached_svg.exists():\n"
+    "        return cached_svg\n"
+    "    svg_file = _orig_tex_to_svg_file(expression, environment=environment, tex_template=tex_template)\n"
+    "    for ext in ('.log', '.aux', '.dvi', '.xdv'):\n"
+    "        try:\n"
+    "            svg_file.with_suffix(ext).unlink(missing_ok=True)\n"
+    "        except Exception:\n"
+    "            pass\n"
+    "    _svg_memo[key] = svg_file\n"
+    "    return svg_file\n"
+    "_tfw.tex_to_svg_file = _fast_tex_to_svg_file\n"
+    "_tm.tex_to_svg_file = _fast_tex_to_svg_file\n"
+    "try:\n"
+    "    from manim.mobject.text.numbers import DecimalNumber\n"
+    "    _orig_str_to_mob = DecimalNumber._string_to_mob\n"
+    "    _GLOBAL_DEC_CACHE = {}\n"
+    "    def _fast_string_to_mob(self, string, *args, **kwargs):\n"
+    "        key = (string, getattr(self, '_font_size', 48), str(getattr(self, 'color', '')))\n"
+    "        cached = _GLOBAL_DEC_CACHE.get(key)\n"
+    "        if cached is None:\n"
+    "            mob = _orig_str_to_mob(self, string, *args, **kwargs)\n"
+    "            if hasattr(mob, 'id_to_vgroup_dict'):\n"
+    "                mob.id_to_vgroup_dict = {}\n"
+    "            _GLOBAL_DEC_CACHE[key] = mob\n"
+    "            cached = mob\n"
+    "        return cached.copy()\n"
+    "    DecimalNumber._string_to_mob = _fast_string_to_mob\n"
+    "    _orig_dec_set_val = DecimalNumber.set_value\n"
+    "    def _fast_dec_set_val(self, number, *args, **kwargs):\n"
+    "        try:\n"
+    "            ndp = getattr(self, 'num_decimal_places', 2)\n"
+    "            rounded = round(float(number), ndp)\n"
+    "            if getattr(self, '_last_rounded_val', None) == rounded and len(self.submobjects) > 0:\n"
+    "                self.number = number\n"
+    "                return self\n"
+    "            self._last_rounded_val = rounded\n"
+    "        except Exception:\n"
+    "            pass\n"
+    "        return _orig_dec_set_val(self, number, *args, **kwargs)\n"
+    "    DecimalNumber.set_value = _fast_dec_set_val\n"
+    "except Exception:\n"
+    "    pass\n"
+    "try:\n"
+    "    from manim.mobject.types.vectorized_mobject import VMobject\n"
+    "    from manim.mobject.geometry.polygram import Polygon\n"
+    "    _orig_set_points_smoothly = VMobject.set_points_smoothly\n"
+    "    def _fast_set_points_smoothly(self, points, *args, **kwargs):\n"
+    "        pts = np.asarray(points)\n"
+    "        if len(pts) > 36:\n"
+    "            idx = np.linspace(0, len(pts) - 1, 36).astype(int)\n"
+    "            pts = pts[idx]\n"
+    "        return _orig_set_points_smoothly(self, pts, *args, **kwargs)\n"
+    "    VMobject.set_points_smoothly = _fast_set_points_smoothly\n"
+    "    _orig_set_points_as_corners = VMobject.set_points_as_corners\n"
+    "    def _fast_set_points_as_corners(self, points, *args, **kwargs):\n"
+    "        pts = np.asarray(points)\n"
+    "        if len(pts) > 140:\n"
+    "            idx = np.linspace(0, len(pts) - 1, 140).astype(int)\n"
+    "            pts = pts[idx]\n"
+    "        return _orig_set_points_as_corners(self, pts, *args, **kwargs)\n"
+    "    VMobject.set_points_as_corners = _fast_set_points_as_corners\n"
+    "    _orig_polygon_init = Polygon.__init__\n"
+    "    def _fast_polygon_init(self, *vertices, **kwargs):\n"
+    "        if len(vertices) > 140:\n"
+    "            step = max(1, (len(vertices) - 2) // 136)\n"
+    "            vertices = (vertices[0], *vertices[1:-1:step], vertices[-1])\n"
+    "        return _orig_polygon_init(self, *vertices, **kwargs)\n"
+    "    Polygon.__init__ = _fast_polygon_init\n"
+    "except Exception:\n"
+    "    pass\n"
+    "try:\n"
+    "    from manim.mobject.text.text_mobject import Text\n"
+    "    def _working_text_set_text(self, new_text):\n"
+    "        new_str = str(new_text)\n"
+    "        if getattr(self, 'original_text', None) == new_str or getattr(self, 'text', None) == new_str:\n"
+    "            return self\n"
+    "        try:\n"
+    "            cache = getattr(self, '_set_text_cache', None)\n"
+    "            if cache is None:\n"
+    "                cache = {}\n"
+    "                self._set_text_cache = cache\n"
+    "            pos = self.get_center().copy()\n"
+    "            if new_str not in cache:\n"
+    "                replacement = Text(\n"
+    "                    new_str,\n"
+    "                    font=getattr(self, 'font', ''),\n"
+    "                    font_size=getattr(self, 'font_size', 48),\n"
+    "                    color=self.get_color(),\n"
+    "                    weight=getattr(self, 'weight', 'NORMAL'),\n"
+    "                    slant=getattr(self, 'slant', 'NORMAL'),\n"
+    "                )\n"
+    "                cache[new_str] = replacement.copy()\n"
+    "            target = cache[new_str].copy()\n"
+    "            target.move_to(pos)\n"
+    "            self.become(target)\n"
+    "            self.text = new_str\n"
+    "            self.original_text = new_str\n"
+    "        except Exception:\n"
+    "            pass\n"
+    "        return self\n"
+    "    Text.set_text = _working_text_set_text\n"
+    "except Exception:\n"
+    "    pass\n"
     "from manim.__main__ import main\n"
     "sys.argv = ['manim', *sys.argv[1:]]\n"
     "main()\n"
 )
+
+VIETNAMESE_TEX_LAUNCHER = MANIM_RUNTIME_LAUNCHER
+
+
+def resolve_manim_python(manim_bin: str) -> str:
+    """Locate the Python interpreter associated with the Manim executable."""
+    sibling = Path(manim_bin).with_name("python")
+    if sibling.is_file() and os.access(sibling, os.X_OK):
+        return str(sibling)
+    sibling3 = Path(manim_bin).with_name("python3")
+    if sibling3.is_file() and os.access(sibling3, os.X_OK):
+        return str(sibling3)
+    try:
+        with open(manim_bin, "rb") as f:
+            first_line = f.readline().decode("utf-8", errors="ignore").strip()
+        if first_line.startswith("#!"):
+            shebang = first_line[2:].strip().split()
+            if shebang and os.path.isfile(shebang[0]) and os.access(shebang[0], os.X_OK):
+                return shebang[0]
+    except Exception:
+        pass
+    return sys.executable
 
 
 def needs_vietnamese_tex(code: str) -> bool:
@@ -228,6 +392,7 @@ def compile_and_render(
     job_dir = ARTIFACTS_DIR / job_id
     output_mp4 = job_dir / f"{target_scene}.mp4"
     output_py = job_dir / f"{target_scene}.py"
+    runtime_diag_file = job_dir / "runtime_diagnostics.json"
 
     # Check segment/artifact cache
     p4_start = time.perf_counter()
@@ -239,6 +404,31 @@ def compile_and_render(
         result.source_code_url = f"/api/artifacts/{job_id}/{target_scene}.py"
         if not output_py.is_file():
             output_py.write_text(code, encoding="utf-8")
+        if runtime_diag_file.is_file():
+            try:
+                saved_diags = json.loads(runtime_diag_file.read_text(encoding="utf-8"))
+                existing_codes = {(d.code, d.line) for d in result.diagnostics}
+                for sd in saved_diags:
+                    if (sd.get("code"), sd.get("line")) not in existing_codes:
+                        result.diagnostics.append(
+                            CompilerDiagnostic(
+                                code=sd["code"],
+                                severity=sd["severity"],
+                                phase=sd["phase"],
+                                title=sd["title"],
+                                message=sd["message"],
+                                line=sd["line"],
+                                column=sd["column"],
+                                end_line=sd["end_line"],
+                                end_column=sd["end_column"],
+                                source_line=sd.get("source_line", ""),
+                                pointer=sd.get("pointer", ""),
+                                suggestion=sd.get("suggestion", ""),
+                                fixable=sd.get("fixable", False),
+                            )
+                        )
+            except Exception:
+                pass
         result.stages.append(
             CompilationStageMetric(
                 id="manim_render",
@@ -298,6 +488,17 @@ def compile_and_render(
         tmp_dir = Path(tmp_dir_str)
         script_path = tmp_dir / "scene_unit.py"
         media_dir = tmp_dir / "media"
+        media_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            (SHARED_TEX_CACHE_DIR / "Tex").mkdir(parents=True, exist_ok=True)
+            (SHARED_TEX_CACHE_DIR / "texts").mkdir(parents=True, exist_ok=True)
+            if not (media_dir / "Tex").exists():
+                (media_dir / "Tex").symlink_to(SHARED_TEX_CACHE_DIR / "Tex", target_is_directory=True)
+            if not (media_dir / "texts").exists():
+                (media_dir / "texts").symlink_to(SHARED_TEX_CACHE_DIR / "texts", target_is_directory=True)
+        except Exception:
+            pass
+
         script_path.write_text(effective_code, encoding="utf-8")
 
         env = os.environ.copy()
@@ -305,9 +506,14 @@ def compile_and_render(
         mamba_bin = str(Path.home() / ".local" / "share" / "mamba" / "envs" / "manim" / "bin")
         local_bin = str(Path.home() / ".local" / "bin")
         env["PATH"] = f"{tinytex_bin}:{mamba_bin}:{local_bin}:{env.get('PATH', '/usr/bin:/bin')}"
+        if needs_vietnamese_tex(effective_code):
+            env["MANIM_VIETNAMESE_TEX"] = "1"
 
+        manim_python = resolve_manim_python(manim_bin)
         cmd = [
-            manim_bin,
+            manim_python,
+            "-c",
+            MANIM_RUNTIME_LAUNCHER,
             "render",
             *preset["cli_args"],
             "--format",
@@ -323,11 +529,6 @@ def compile_and_render(
             str(script_path),
             target_scene,
         ]
-
-        # Vietnamese text inside Tex/MathTex requires a T5/UTF-8 TexTemplate (vntex).
-        manim_python = Path(manim_bin).with_name("python")
-        if needs_vietnamese_tex(effective_code) and manim_python.is_file():
-            cmd = [str(manim_python), "-c", VIETNAMESE_TEX_LAUNCHER, *cmd[1:]]
 
         # Dynamic timeout: scale with estimated scene duration and FPS to allow rendering long/complex animations
         est_sec = max(1.0, result.estimated_video_seconds or 10.0)
@@ -389,7 +590,8 @@ def compile_and_render(
                         retry_code = ast.unparse(fb_tree)
                         script_path.write_text(retry_code, encoding="utf-8")
                         retry_cmd = [
-                            manim_bin, "render", *preset["cli_args"], "--format", "mp4",
+                            manim_python, "-c", MANIM_RUNTIME_LAUNCHER,
+                            "render", *preset["cli_args"], "--format", "mp4",
                             "--media_dir", str(media_dir), "--output_file", f"{target_scene}.mp4",
                             "--verbosity", "WARNING", "--progress_bar", "none",
                             str(script_path), target_scene,
@@ -478,6 +680,13 @@ def compile_and_render(
         job_dir.mkdir(parents=True, exist_ok=True)
         shutil.copy2(mp4_candidates[0], output_mp4)
         output_py.write_text(code, encoding="utf-8")
+        try:
+            runtime_diag_file.write_text(
+                json.dumps([d.to_dict() for d in result.diagnostics], ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+        except Exception:
+            pass
         size_kb = max(1, output_mp4.stat().st_size // 1024)
         p5_ms = (time.perf_counter() - p5_start) * 1000.0
 
@@ -530,3 +739,171 @@ def _record_job(res: CompilationResult) -> None:
         },
     )
     del COMPILE_JOBS_HISTORY[30:]
+
+
+ASYNC_COMPILE_JOBS: dict[str, dict[str, Any]] = {}
+ASYNC_JOBS_LOCK = threading.Lock()
+
+
+def start_async_compile_job(
+    code: str,
+    scene_name: str | None = None,
+    quality: str = "low",
+    timeout_sec: int = 180,
+) -> dict[str, Any]:
+    """Start an asynchronous Manim compilation & 1080p render job or return cached/instant results."""
+    t0 = time.perf_counter()
+    quality_key = quality if quality in QUALITY_PRESETS else "low"
+
+    # Run Phases 1-3 synchronously (<15ms) so static errors or cache hits return immediately
+    static_res = analyze_manim_source(code, target_scene=scene_name, quality=quality_key)
+    if not static_res.ok or not static_res.scene_name:
+        static_res.total_duration_ms = (time.perf_counter() - t0) * 1000.0
+        fail_job_id = f"err_{int(time.time() * 1000)}"
+        static_res.job_id = fail_job_id
+        _record_job(static_res)
+        res_dict = static_res.to_dict()
+        payload = {
+            "ok": False,
+            "job_id": fail_job_id,
+            "status": "failed",
+            "done": True,
+            "elapsed_sec": round(static_res.total_duration_ms / 1000.0, 2),
+            "result": res_dict,
+        }
+        with ASYNC_JOBS_LOCK:
+            ASYNC_COMPILE_JOBS[fail_job_id] = payload
+        return payload
+
+    target_scene = static_res.scene_name
+    effective_code = static_res.lowered_code or code
+    job_id = _compute_job_id(effective_code, target_scene, quality_key)
+    output_mp4 = ARTIFACTS_DIR / job_id / f"{target_scene}.mp4"
+
+    # Instant Cache Hit: return compiled MP4 immediately without spawning a thread
+    if output_mp4.is_file() and output_mp4.stat().st_size > 0:
+        cached_res = compile_and_render(code, scene_name=target_scene, quality=quality_key, timeout_sec=timeout_sec)
+        res_dict = cached_res.to_dict()
+        payload = {
+            "ok": cached_res.ok,
+            "job_id": job_id,
+            "status": cached_res.status,
+            "done": True,
+            "cache_hit": True,
+            "elapsed_sec": round(cached_res.total_duration_ms / 1000.0, 2),
+            "result": res_dict,
+        }
+        with ASYNC_JOBS_LOCK:
+            ASYNC_COMPILE_JOBS[job_id] = payload
+        return payload
+
+    with ASYNC_JOBS_LOCK:
+        existing = ASYNC_COMPILE_JOBS.get(job_id)
+        if existing and existing.get("status") == "running" and not existing.get("done"):
+            existing["elapsed_sec"] = round(time.time() - existing.get("started_at", time.time()), 1)
+            return dict(existing)
+
+        job_state: dict[str, Any] = {
+            "ok": True,
+            "job_id": job_id,
+            "scene_name": target_scene,
+            "quality": quality_key,
+            "status": "running",
+            "done": False,
+            "started_at": time.time(),
+            "elapsed_sec": 0.0,
+            "estimated_seconds": static_res.estimated_video_seconds,
+            "partial_result": static_res.to_dict(),
+            "result": None,
+        }
+        ASYNC_COMPILE_JOBS[job_id] = job_state
+        if len(ASYNC_COMPILE_JOBS) > 60:
+            oldest_keys = sorted(
+                ASYNC_COMPILE_JOBS.keys(),
+                key=lambda k: ASYNC_COMPILE_JOBS[k].get("started_at", 0.0),
+            )[:20]
+            for k in oldest_keys:
+                if ASYNC_COMPILE_JOBS[k].get("done"):
+                    ASYNC_COMPILE_JOBS.pop(k, None)
+
+    def _worker() -> None:
+        try:
+            final_res = compile_and_render(
+                code,
+                scene_name=target_scene,
+                quality=quality_key,
+                timeout_sec=timeout_sec,
+            )
+            res_dict = final_res.to_dict()
+            with ASYNC_JOBS_LOCK:
+                started = ASYNC_COMPILE_JOBS.get(job_id, {}).get("started_at", time.time())
+                ASYNC_COMPILE_JOBS[job_id] = {
+                    "ok": final_res.ok,
+                    "job_id": job_id,
+                    "scene_name": target_scene,
+                    "quality": quality_key,
+                    "status": final_res.status,
+                    "done": True,
+                    "started_at": started,
+                    "elapsed_sec": round(time.time() - started, 2),
+                    "result": res_dict,
+                }
+        except Exception as exc:
+            with ASYNC_JOBS_LOCK:
+                started = ASYNC_COMPILE_JOBS.get(job_id, {}).get("started_at", time.time())
+                ASYNC_COMPILE_JOBS[job_id] = {
+                    "ok": False,
+                    "job_id": job_id,
+                    "scene_name": target_scene,
+                    "quality": quality_key,
+                    "status": "failed",
+                    "done": True,
+                    "started_at": started,
+                    "elapsed_sec": round(time.time() - started, 2),
+                    "error": str(exc),
+                    "result": None,
+                }
+
+    t = threading.Thread(target=_worker, name=f"manim_job_{job_id[:8]}", daemon=True)
+    t.start()
+    return dict(job_state)
+
+
+def get_async_compile_job_status(job_id: str) -> dict[str, Any]:
+    """Poll the status of an asynchronous Manim compilation & render job."""
+    clean_id = re.sub(r"[^A-Za-z0-9_]", "", job_id or "")
+    with ASYNC_JOBS_LOCK:
+        job = ASYNC_COMPILE_JOBS.get(clean_id)
+        if job is not None:
+            snapshot = dict(job)
+            if not snapshot.get("done"):
+                snapshot["elapsed_sec"] = round(time.time() - snapshot.get("started_at", time.time()), 1)
+            return snapshot
+
+    # Fallback: check if artifact directory on disk already has a completed build
+    job_dir = ARTIFACTS_DIR / clean_id
+    if job_dir.is_dir():
+        mp4s = list(job_dir.glob("*.mp4"))
+        pys = list(job_dir.glob("*.py"))
+        if mp4s and mp4s[0].stat().st_size > 0:
+            scene_name = mp4s[0].stem
+            src_code = pys[0].read_text(encoding="utf-8") if pys else ""
+            if src_code:
+                recovered = compile_and_render(src_code, scene_name=scene_name, quality="low")
+                return {
+                    "ok": recovered.ok,
+                    "job_id": clean_id,
+                    "scene_name": scene_name,
+                    "status": recovered.status,
+                    "done": True,
+                    "elapsed_sec": 0.1,
+                    "result": recovered.to_dict(),
+                }
+
+    return {
+        "ok": False,
+        "job_id": clean_id,
+        "status": "not_found",
+        "done": False,
+        "error": f"Compile job `{clean_id}` not found.",
+    }

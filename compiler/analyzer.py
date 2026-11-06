@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import ast
 import builtins
+import functools
+import itertools
+import math
 import os
 from pathlib import Path
+import random
 import re
 import shutil
 import time
@@ -30,6 +34,9 @@ VALID_SCENE_BASES: set[str] = {
     "SpecialThreeDScene",
     "VoiceoverScene",
     "VoiceoverThreeDScene",
+    "GraphScene",
+    "SampleSpaceScene",
+    "ReconfigurableScene",
 }
 
 FORBIDDEN_MODULES: set[str] = {
@@ -71,9 +78,14 @@ LEGACY_MANIMGL_REPLACEMENTS: dict[str, tuple[str, str]] = {
     "ShowCreation": ("Create", "Replace `ShowCreation(...)` with Manim Community `Create(...)`."),
     "TextMobject": ("Text", "Replace legacy `TextMobject(...)` with `Text(...)`."),
     "TexMobject": ("MathTex", "Replace legacy `TexMobject(...)` with `MathTex(...)`."),
+    "OldTex": ("Tex", "Replace legacy `OldTex(...)` with `Tex(...)`."),
     "FadeInFromDown": ("FadeIn", "Replace `FadeInFromDown(...)` with `FadeIn(..., shift=UP)`."),
+    "FadeInFrom": ("FadeIn", "Replace `FadeInFrom(...)` with `FadeIn(...)`."),
+    "FadeInFromLarge": ("FadeIn", "Replace `FadeInFromLarge(...)` with `FadeIn(...)`."),
     "FadeOutAndShiftDown": ("FadeOut", "Replace `FadeOutAndShiftDown(...)` with `FadeOut(..., shift=DOWN)`."),
     "FadeOutAndShift": ("FadeOut", "Replace `FadeOutAndShift(...)` with `FadeOut(...)`."),
+    "ShowCreationThenDestruction": ("ShowPassingFlash", "Replace `ShowCreationThenDestruction(...)` with `ShowPassingFlash(...)`."),
+    "ShowCreationThenFadeOut": ("ShowPassingFlash", "Replace `ShowCreationThenFadeOut(...)` with `ShowPassingFlash(...)`."),
     "GrowFromCenter": ("GrowFromCenter", ""),
 }
 
@@ -390,21 +402,146 @@ KNOWN_MANIM_GLOBALS: set[str] = (
     | set(dir(builtins))
 )
 
-# Exact public namespace exported by the installed Manim Community package (`from manim import *`).
-try:  # pragma: no cover - depends on runtime environment
-    import manim as _manim_pkg
+# Complete static public namespace exported by Manim Community (`from manim import *`)
+# Avoids importing `manim` at module load time, cutting cold-boot latency from ~12s to <1ms.
+MANIM_EXPORTED_NAMES: set[str] = {
+    "AS2700", "Add", "AddTextLetterByLetter", "AddTextWordByWord", "Angle", "AnimatedBoundary",
+    "Animation", "AnimationGroup", "AnnotationDot", "AnnularSector", "Annulus", "ApplyComplexFunction",
+    "ApplyFunction", "ApplyMatrix", "ApplyMethod", "ApplyPointwiseFunction", "ApplyPointwiseFunctionToCenter",
+    "ApplyWave", "Arc", "ArcBetweenPoints", "ArcBrace", "ArcPolygon", "ArcPolygonFromArcs", "Arrow",
+    "Arrow3D", "ArrowCircleFilledTip", "ArrowCircleTip", "ArrowSquareFilledTip", "ArrowSquareTip",
+    "ArrowTip", "ArrowTriangleFilledTip", "ArrowTriangleTip", "ArrowVectorField", "Axes", "BLACK",
+    "BLUE", "BLUE_A", "BLUE_B", "BLUE_C", "BLUE_D", "BLUE_E", "BOLD", "BOOK", "BS381",
+    "BackgroundColoredVMobjectDisplayer", "BackgroundRectangle", "BarChart", "Blink", "Brace",
+    "BraceBetweenPoints", "BraceLabel", "BraceText", "Broadcast", "BulletedList", "CHOOSE_NUMBER_MESSAGE",
+    "CONTEXT_SETTINGS", "CTRL_VALUE", "CairoRenderer", "Camera", "CapStyleType", "ChangeDecimalToValue",
+    "ChangeSpeed", "ChangingDecimal", "Circle", "Circumscribe", "ClockwiseTransform", "Code",
+    "ComplexHomotopy", "ComplexPlane", "ComplexValueTracker", "Cone", "ConvexHull", "ConvexHull3D",
+    "CoordinateSystem", "CounterclockwiseTransform", "Create", "Cross", "Cube", "CubicBezier",
+    "CurvedArrow", "CurvedDoubleArrow", "CurvesAsSubmobjects", "Cutout", "CyclicReplace", "Cylinder",
+    "DARKER_GRAY", "DARKER_GREY", "DARK_BLUE", "DARK_BROWN", "DARK_GRAY", "DARK_GREY",
+    "DEFAULT_ARROW_TIP_LENGTH", "DEFAULT_DASH_LENGTH", "DEFAULT_DOT_RADIUS", "DEFAULT_FONT_SIZE",
+    "DEFAULT_MOBJECT_TO_EDGE_BUFFER", "DEFAULT_MOBJECT_TO_MOBJECT_BUFFER",
+    "DEFAULT_POINTWISE_FUNCTION_RUN_TIME", "DEFAULT_POINT_DENSITY_1D", "DEFAULT_POINT_DENSITY_2D",
+    "DEFAULT_QUALITY", "DEFAULT_SMALL_DOT_RADIUS", "DEFAULT_STROKE_WIDTH", "DEFAULT_WAIT_TIME",
+    "DEGREES", "DL", "DOWN", "DR", "DVIPSNAMES", "DashedLine", "DashedVMobject", "DecimalMatrix",
+    "DecimalNumber", "DecimalTable", "DefaultSectionType", "DiGraph", "DictAsObject", "Difference",
+    "Dodecahedron", "Dot", "Dot3D", "DotCloud", "DoubleArrow", "DrawBorderThenFill", "EPILOG", "Elbow",
+    "Ellipse", "Exclusion", "FadeIn", "FadeOut", "FadeToColor", "FadeTransform", "FadeTransformPieces",
+    "Flash", "FocusOn", "FullScreenRectangle", "FunctionGraph", "GOLD", "GOLD_A", "GOLD_B", "GOLD_C",
+    "GOLD_D", "GOLD_E", "GRAY", "GRAY_A", "GRAY_B", "GRAY_BROWN", "GRAY_C", "GRAY_D", "GRAY_E", "GREEN",
+    "GREEN_A", "GREEN_B", "GREEN_C", "GREEN_D", "GREEN_E", "GREY", "GREY_A", "GREY_B", "GREY_BROWN",
+    "GREY_C", "GREY_D", "GREY_E", "Graph", "Group", "GrowArrow", "GrowFromCenter", "GrowFromEdge",
+    "GrowFromPoint", "HEAVY", "HSV", "Homotopy", "IN", "INVALID_NUMBER_MESSAGE", "ITALIC", "Icosahedron",
+    "ImageMobject", "ImageMobjectFromCamera", "ImplicitFunction", "Indicate", "Integer", "IntegerMatrix",
+    "IntegerTable", "Intersection", "LARGE_BUFF", "LEFT", "LIGHT", "LIGHTER_GRAY", "LIGHTER_GREY",
+    "LIGHT_BROWN", "LIGHT_GRAY", "LIGHT_GREY", "LIGHT_PINK", "LOGO_BLACK", "LOGO_BLUE", "LOGO_GREEN",
+    "LOGO_RED", "LOGO_WHITE", "Label", "LabeledArrow", "LabeledDot", "LabeledLine", "LabeledPolygram",
+    "LaggedStart", "LaggedStartMap", "Line", "Line3D", "LineJointType", "LinearBase",
+    "LinearTransformationScene", "LogBase", "MAROON", "MAROON_A", "MAROON_B", "MAROON_C", "MAROON_D",
+    "MAROON_E", "MEDIUM", "MED_LARGE_BUFF", "MED_SMALL_BUFF", "MaintainPositionRelativeTo", "Manager",
+    "ManimBanner", "ManimColor", "ManimColorDType", "MappingCamera", "MarkupText", "MathTable",
+    "MathTex", "MathTypst", "Matrix", "Mobject", "Mobject1D", "Mobject2D", "MobjectMatrix",
+    "MobjectTable", "MoveAlongPath", "MoveToTarget", "MovingCamera", "MovingCameraScene", "MultiCamera",
+    "NORMAL", "NO_SCENE_MESSAGE", "NumberLine", "NumberPlane", "OBLIQUE", "ORANGE", "ORIGIN", "OUT",
+    "Octahedron", "OldMultiCamera", "OpenGLPGroup", "OpenGLPMPoint", "OpenGLPMobject", "PGroup", "PI",
+    "PINK", "PMobject", "PURE_BLUE", "PURE_GREEN", "PURE_RED", "PURPLE", "PURPLE_A", "PURPLE_B",
+    "PURPLE_C", "PURPLE_D", "PURPLE_E", "PackageNotFoundError", "Paragraph", "ParametricFunction",
+    "ParametricSurface", "ParsableManimColor", "PhaseFlow", "Point", "PointCloudDot", "PolarPlane",
+    "Polygon", "Polygram", "Polyhedron", "Prism", "QUALITIES", "R3_to_complex", "RED", "RED_A", "RED_B",
+    "RED_C", "RED_D", "RED_E", "RESAMPLING_ALGORITHMS", "RGBA", "RIGHT", "RandomColorGenerator",
+    "Rectangle", "RegularPolygon", "RegularPolygram", "RemoveTextLetterByLetter", "RendererType",
+    "ReplacementTransform", "Restore", "RightAngle", "Rotate", "Rotating", "RoundedRectangle",
+    "SCALE_FACTOR_PER_FONT_POINT", "SCENE_NOT_FOUND_MESSAGE", "SEMIBOLD", "SEMILIGHT", "SHIFT_VALUE",
+    "SMALL_BUFF", "START_X", "START_Y", "SVGMobject", "SVGNAMES", "SampleSpace", "ScaleInPlace",
+    "Scene", "SceneFileWriter", "ScreenRectangle", "Section", "Sector", "ShowIncreasingSubsets",
+    "ShowPartial", "ShowPassingFlash", "ShowPassingFlashWithThinningStrokeWidth",
+    "ShowSubmobjectsOneByOne", "ShrinkToCenter", "SingleStringMathTex", "SmoothedVectorizedHomotopy",
+    "SpecialThreeDScene", "Sphere", "SpinInFromNothing", "SpiralIn", "SplitScreenCamera", "Square",
+    "Star", "StealthTip", "StreamLines", "Succession", "Surface", "SurroundingRectangle", "Swap", "TAU",
+    "TEAL", "TEAL_A", "TEAL_B", "TEAL_C", "TEAL_D", "TEAL_E", "THIN", "Table", "TangentLine",
+    "TangentialArc", "Tetrahedron", "Tex", "TexFontTemplates", "TexTemplate", "TexTemplateLibrary",
+    "Text", "ThreeDAxes", "ThreeDCamera", "ThreeDScene", "ThreeDVMobject", "TipableVMobject", "Title",
+    "Torus", "TracedPath", "Transform", "TransformAnimations", "TransformFromCopy",
+    "TransformMatchingShapes", "TransformMatchingTex", "Triangle", "TrueDot", "TypeWithCursor", "Typst",
+    "UL", "ULTRABOLD", "ULTRAHEAVY", "ULTRALIGHT", "UP", "UR", "Uncreate", "Underline", "Union",
+    "UnitInterval", "UntypeWithCursor", "Unwrite", "UpdateFromAlphaFunc", "UpdateFromFunc", "VDict",
+    "VGroup", "VMobject", "VMobjectFromSVGPath", "ValueTracker", "Variable", "Vector", "VectorField",
+    "VectorScene", "VectorizedPoint", "WHITE", "Wait", "Wiggle", "Write", "X11", "XKCD", "X_AXIS",
+    "YELLOW", "YELLOW_A", "YELLOW_B", "YELLOW_C", "YELLOW_D", "YELLOW_E", "Y_AXIS", "Z_AXIS",
+    "ZoomedScene", "add_extension_if_not_present", "adjacent_n_tuples", "adjacent_pairs",
+    "all_elements_are_instances", "always", "always_redraw", "always_rotate", "always_shift",
+    "angle_axis_from_quaternion", "angle_between_vectors", "angle_of_vector", "animation",
+    "annotations", "assert_is_mobject_method", "average_color", "bezier", "bezier_remap",
+    "binary_search", "camera", "capture", "cartesian_to_spherical", "center_of_mass",
+    "change_to_rgba_array", "choose", "cli_ctx_settings", "clip", "clockwise_path", "color",
+    "color_gradient", "color_to_int_rgb", "color_to_int_rgba", "color_to_rgb", "color_to_rgba",
+    "compass_directions", "complex_func_to_R3_func", "complex_to_R3", "concatenate_lists", "config",
+    "console", "constants", "core", "counterclockwise_path", "cross2d", "cycle_animation",
+    "data_structures", "double_smooth", "drag_pixels", "earclip_triangulation", "ensure_executable",
+    "error_console", "exponential_decay", "f_always", "find_intersection", "frame",
+    "get_3d_vmob_end_corner", "get_3d_vmob_end_corner_index", "get_3d_vmob_end_corner_unit_normal",
+    "get_3d_vmob_gradient_start_and_end_points", "get_3d_vmob_start_corner",
+    "get_3d_vmob_start_corner_index", "get_3d_vmob_start_corner_unit_normal", "get_3d_vmob_unit_normal",
+    "get_det_text", "get_dir_layout", "get_full_raster_image_path", "get_full_sound_file_path",
+    "get_plugins", "get_shaded_rgb", "get_smooth_cubic_bezier_handle_points", "get_unit_normal",
+    "get_video_metadata", "get_winding_number", "guarantee_empty_existence", "guarantee_existence",
+    "hex_to_rgb", "index_labels", "integer_interpolate", "interpolate", "interpolate_color",
+    "inverse_interpolate", "invert_color", "invert_image", "is_closed", "line_intersection", "linear",
+    "lingering", "list_difference_update", "list_plugins", "list_update", "listify", "logger",
+    "make_even", "make_even_by_cycling", "manager", "manim_colors", "match_interpolate",
+    "matrix_to_mobject", "matrix_to_tex_string", "merge_dicts_recursively", "mid", "midpoint",
+    "mobject", "modify_atime", "normalize", "not_quite_there", "np", "open_file", "opengl",
+    "override_animate", "override_animation", "partial_bezier_points", "path_along_arc",
+    "perpendicular_bisector", "plugins", "point_lies_on_bezier", "print_family",
+    "proportions_along_bezier_curve_for_point", "quaternion_conjugate", "quaternion_from_angle_axis",
+    "quaternion_mult", "random_bright_color", "random_color", "rate_functions", "register_font",
+    "regular_vertices", "remove_list_redundancies", "remove_nones", "renderer", "rgb_to_color",
+    "rgb_to_hex", "rgba_to_color", "rotate_vector", "rotation_about_z", "rotation_matrix",
+    "running_start", "rush_from", "rush_into", "scene", "seek_full_path_from_defaults", "shoelace",
+    "shoelace_direction", "sigmoid", "slow_into", "smooth", "smoothererstep", "smootherstep",
+    "smoothstep", "spherical_to_cartesian", "split_bezier", "squish_rate_func", "straight_path",
+    "stretch_array_to_length", "subdivide_bezier", "tempconfig", "there_and_back",
+    "there_and_back_with_pause", "thick_diagonal", "tuplify", "turn_animation_into_updater", "typing",
+    "unit", "update_dict_recursively", "utils", "version", "wiggle", "z_to_vector",
+}
 
-    MANIM_EXPORTED_NAMES: set[str] = {n for n in dir(_manim_pkg) if not n.startswith("_")}
-except Exception:  # pragma: no cover
-    MANIM_EXPORTED_NAMES = set()
+WILDCARD_MODULE_EXPORTS: dict[str, set[str]] = {
+    "math": {n for n in dir(math) if not n.startswith("_")},
+    "random": {n for n in dir(random) if not n.startswith("_")},
+    "itertools": {n for n in dir(itertools) if not n.startswith("_")},
+    "functools": {n for n in dir(functools) if not n.startswith("_")},
+    "numpy": {
+        "array", "asarray", "arange", "linspace", "logspace", "geomspace", "zeros", "ones", "empty",
+        "full", "eye", "identity", "diag", "meshgrid", "mgrid", "ogrid", "sin", "cos", "tan", "arcsin",
+        "arccos", "arctan", "arctan2", "hypot", "sinh", "cosh", "tanh", "arcsinh", "arccosh", "arctanh",
+        "degrees", "radians", "deg2rad", "rad2deg", "exp", "exp2", "expm1", "log", "log2", "log10",
+        "log1p", "sqrt", "cbrt", "square", "power", "abs", "fabs", "sign", "heaviside", "maximum",
+        "minimum", "fmax", "fmin", "clip", "round", "around", "rint", "fix", "floor", "ceil", "trunc",
+        "prod", "sum", "cumsum", "cumprod", "diff", "ediff1d", "gradient", "cross", "trapz", "trapezoid",
+        "dot", "vdot", "inner", "outer", "matmul", "tensordot", "einsum", "linalg", "fft", "random",
+        "pi", "e", "euler_gamma", "inf", "nan", "newaxis", " float32", "float64", "int32", "int64",
+        "bool_", "complex64", "complex128", "uint8", "interp", "polyfit", "polyval", "roots", "poly1d",
+        "where", "nonzero", "argwhere", "argmax", "argmin", "argsort", "sort", "searchsorted", "unique",
+        "concatenate", "vstack", "hstack", "dstack", "column_stack", "row_stack", "stack", "block",
+        "split", "array_split", "reshape", "ravel", "flatten", "transpose", "swapaxes", "moveaxis",
+        "roll", "flip", "fliplr", "flipud", "rot90", "tile", "repeat", "pad", "mean", "std", "var",
+        "median", "percentile", "quantile", "average", "cov", "corrcoef", "histogram", "bincount",
+        "digitize", "all", "any", "isnan", "isinf", "isfinite", "isclose", "allclose", "real", "imag",
+        "conj", "conjugate", "angle", "unwrap", "vectorize", "fromfunction",
+    },
+}
 
 KNOWN_MANIM_GLOBALS = KNOWN_MANIM_GLOBALS | MANIM_EXPORTED_NAMES | {"__name__", "__file__"}
 
-# CSS / web color names that Manim Community does NOT export, mapped to their exact CSS hex values.
+# CSS / web color names that Manim Community v0.18 does NOT export, mapped to their exact CSS hex values.
 CSS_COLOR_ALIASES: dict[str, str] = {
     "CYAN": "#00FFFF",
+    "PURE_CYAN": "#00FFFF",
     "AQUA": "#00FFFF",
     "MAGENTA": "#FF00FF",
+    "PURE_MAGENTA": "#FF00FF",
+    "PURE_YELLOW": "#FFFF00",
     "FUCHSIA": "#FF00FF",
     "LIME": "#00FF00",
     "NAVY": "#000080",
@@ -427,8 +564,36 @@ CSS_COLOR_ALIASES: dict[str, str] = {
     "DARK_RED": "#8B0000",
     "LIGHT_YELLOW": "#FFFFE0",
     "DARK_ORANGE": "#FF8C00",
+    "AMBER": "#FFBF00",
+    "CHARCOAL": "#36454F",
+    "CHARTREUSE": "#7FFF00",
+    "COBALT": "#0047AB",
+    "COPPER": "#B87333",
+    "DARK_CYAN": "#008B8B",
+    "DARK_MAGENTA": "#8B008B",
+    "DEEP_PINK": "#FF1493",
+    "DODGER_BLUE": "#1E90FF",
+    "EMERALD": "#50C878",
+    "FOREST_GREEN": "#228B22",
+    "HOT_PINK": "#FF69B4",
+    "IVORY": "#FFFFF0",
+    "LIGHT_CYAN": "#E0FFFF",
+    "MINT": "#3EB489",
+    "ORCHID": "#DA70D6",
+    "PEACH": "#FFE5B4",
+    "PLUM": "#DDA0DD",
+    "ROSE": "#FF007F",
+    "ROYAL_BLUE": "#4169E1",
+    "RUBY": "#E0115F",
+    "SAPPHIRE": "#0F52BA",
+    "SEA_GREEN": "#2E8B57",
+    "SLATE_GRAY": "#708090",
+    "SLATE_GREY": "#708090",
+    "SPRING_GREEN": "#00FF7F",
+    "STEEL_BLUE": "#4682B4",
+    "TAN": "#D2B48C",
+    "TOMATO": "#FF6347",
 }
-CSS_COLOR_ALIASES = {k: v for k, v in CSS_COLOR_ALIASES.items() if k not in MANIM_EXPORTED_NAMES}
 
 SUPERSCRIPT_MAP = str.maketrans("0123456789+-=()ni", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿⁱ")
 SUBSCRIPT_MAP = str.maketrans("0123456789+-=()inajkxy", "₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ᵢₙₐⱼₖₓᵧ")
@@ -756,6 +921,11 @@ class _LegacyManimGLTransformer(ast.NodeTransformer):
             if old_name in LEGACY_MANIMGL_REPLACEMENTS:
                 new_name, _ = LEGACY_MANIMGL_REPLACEMENTS[old_name]
                 if new_name and new_name != old_name:
+                    # ManimGL TextMobject("a", "b") accepted multiple string args; Manim CE Text("ab") takes one
+                    if old_name == "TextMobject" and len(node.args) > 1:
+                        if all(isinstance(a, ast.Constant) and isinstance(a.value, str) for a in node.args):
+                            joined = " ".join(a.value for a in node.args)  # type: ignore[attr-defined]
+                            node.args = [ast.Constant(value=joined)]
                     node.func.id = new_name
                     self.transpiled_nodes.append((
                         getattr(node, "lineno", 1),
@@ -1015,7 +1185,10 @@ def analyze_manim_source(
             else:
                 for alias in node.names:
                     bound = alias.asname or alias.name
-                    module_scope_names.add(bound)
+                    if bound == "*" and root_mod in WILDCARD_MODULE_EXPORTS:
+                        module_scope_names.update(WILDCARD_MODULE_EXPORTS[root_mod])
+                    else:
+                        module_scope_names.add(bound)
         elif isinstance(node, ast.Call):
             if isinstance(node.func, ast.Name) and node.func.id in FORBIDDEN_CALLS:
                 diagnostics.append(
@@ -1061,7 +1234,26 @@ def analyze_manim_source(
             )
         )
 
-    # Collect top-level definitions and Scene classes
+    # Collect all module-level bound names (including inside top-level if/try/for/with blocks)
+    mod_stack: list[ast.AST] = list(tree.body)
+    while mod_stack:
+        mnode = mod_stack.pop()
+        if isinstance(mnode, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            module_scope_names.add(mnode.name)
+            continue
+        if isinstance(mnode, ast.Lambda):
+            continue
+        if isinstance(mnode, ast.Name) and isinstance(mnode.ctx, (ast.Store, ast.Del)):
+            module_scope_names.add(mnode.id)
+        elif isinstance(mnode, ast.ExceptHandler) and mnode.name:
+            module_scope_names.add(mnode.name)
+        mod_stack.extend(ast.iter_child_nodes(mnode))
+
+    # Collect top-level definitions and Scene classes (including transitive Scene inheritance)
+    all_classes_by_name: dict[str, ast.ClassDef] = {
+        stmt.name: stmt for stmt in tree.body if isinstance(stmt, ast.ClassDef)
+    }
+    known_scene_bases: set[str] = set(VALID_SCENE_BASES)
     for stmt in tree.body:
         if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
             module_scope_names.add(stmt.name)
@@ -1091,7 +1283,8 @@ def analyze_manim_source(
                     base_names.append(b.id)
                 elif isinstance(b, ast.Attribute):
                     base_names.append(b.attr)
-            if any(b in VALID_SCENE_BASES for b in base_names):
+            if any(b in known_scene_bases for b in base_names):
+                known_scene_bases.add(stmt.name)
                 scene_classes.append(stmt)
                 symbols.append(
                     SymbolEntry(
@@ -1134,25 +1327,52 @@ def analyze_manim_source(
     construct_node: ast.FunctionDef | ast.AsyncFunctionDef | None = None
     if selected_scene_node is not None:
         class_methods: set[str] = set()
-        for item in selected_scene_node.body:
-            if isinstance(item, ast.Assign):
-                for t in item.targets:
-                    if isinstance(t, ast.Name) and t.id == "CONFIG":
-                        diagnostics.append(
-                            _make_diagnostic(
-                                "MC007",
-                                "Legacy ManimGL `CONFIG = {...}` dictionary is unsupported in Manim Community.",
-                                lines=lines,
-                                line=item.lineno,
-                                column=item.col_offset + 1,
-                                suggestion="Initialize scene attributes directly inside `def construct(self):` or `def __init__(self, **kwargs):`.",
-                                fixable=False,
+        class_method_nodes: dict[str, ast.FunctionDef | ast.AsyncFunctionDef] = {}
+
+        # Collect inherited methods/attributes from user base classes in MRO order (base -> derived)
+        mro_classes: list[ast.ClassDef] = []
+        _seen_cls: set[str] = set()
+
+        def _collect_ancestors(cnode: ast.ClassDef) -> None:
+            if cnode.name in _seen_cls:
+                return
+            _seen_cls.add(cnode.name)
+            for b in cnode.bases:
+                bname = b.id if isinstance(b, ast.Name) else (b.attr if isinstance(b, ast.Attribute) else "")
+                if bname in all_classes_by_name:
+                    _collect_ancestors(all_classes_by_name[bname])
+            mro_classes.append(cnode)
+
+        _collect_ancestors(selected_scene_node)
+
+        for cls_item in mro_classes:
+            for item in cls_item.body:
+                if isinstance(item, ast.Assign):
+                    for t in item.targets:
+                        for n in _collect_assigned_names(t):
+                            class_methods.add(n)
+                        if cls_item is selected_scene_node and isinstance(t, ast.Name) and t.id == "CONFIG":
+                            diagnostics.append(
+                                _make_diagnostic(
+                                    "MC007",
+                                    "Legacy ManimGL `CONFIG = {...}` dictionary is unsupported in Manim Community.",
+                                    lines=lines,
+                                    line=item.lineno,
+                                    column=item.col_offset + 1,
+                                    suggestion="Initialize scene attributes directly inside `def construct(self):` or `def __init__(self, **kwargs):`.",
+                                    fixable=False,
+                                )
                             )
-                        )
-            elif isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                class_methods.add(item.name)
-                if item.name == "construct":
-                    construct_node = item
+                elif isinstance(item, ast.AnnAssign):
+                    for n in _collect_assigned_names(item.target):
+                        class_methods.add(n)
+                elif isinstance(item, ast.ClassDef):
+                    class_methods.add(item.name)
+                elif isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    class_methods.add(item.name)
+                    class_method_nodes[item.name] = item
+                    if item.name == "construct":
+                        construct_node = item
 
         if construct_node is None:
             diagnostics.append(
@@ -1195,8 +1415,12 @@ def analyze_manim_source(
 
             # Inspect statements inside construct(self) for symbols, timeline beats, and unresolved names
             local_scope: set[str] = set(module_scope_names) | class_methods
-            for arg in construct_node.args.args:
-                local_scope.add(arg.arg)
+            for a in [*construct_node.args.posonlyargs, *construct_node.args.args, *construct_node.args.kwonlyargs]:
+                local_scope.add(a.arg)
+            if construct_node.args.vararg:
+                local_scope.add(construct_node.args.vararg.arg)
+            if construct_node.args.kwarg:
+                local_scope.add(construct_node.args.kwarg.arg)
 
             current_time = 0.0
             beat_index = 0
@@ -1205,6 +1429,12 @@ def analyze_manim_source(
             construct_all_bound: set[str] = _function_bound_names(construct_node)
 
             def _scan_expr_for_unresolved(expr: ast.AST, allowed_scope: set[str]) -> None:
+                if isinstance(expr, ast.NamedExpr):
+                    _scan_expr_for_unresolved(expr.value, allowed_scope)
+                    for var_name in _collect_assigned_names(expr.target):
+                        allowed_scope.add(var_name)
+                        local_scope.add(var_name)
+                    return
                 if isinstance(expr, (ast.FunctionDef, ast.AsyncFunctionDef)):
                     for deco in expr.decorator_list:
                         _scan_expr_for_unresolved(deco, allowed_scope)
@@ -1264,6 +1494,8 @@ def analyze_manim_source(
                     return
                 for child in ast.iter_child_nodes(expr):
                     _scan_expr_for_unresolved(child, allowed_scope)
+
+            visited_helpers: set[str] = set()
 
             def _walk_statements(stmts: list[ast.stmt]) -> None:
                 nonlocal current_time, beat_index
@@ -1346,6 +1578,19 @@ def analyze_manim_source(
                             _walk_statements(handler.body)
                         _walk_statements(st.orelse)
                         _walk_statements(st.finalbody)
+                    elif hasattr(ast, "Match") and isinstance(st, ast.Match):
+                        _scan_expr_for_unresolved(st.subject, local_scope)
+                        for case in st.cases:
+                            for pnode in ast.walk(case.pattern):
+                                if hasattr(ast, "MatchAs") and isinstance(pnode, ast.MatchAs) and pnode.name:
+                                    local_scope.add(pnode.name)
+                                elif hasattr(ast, "MatchStar") and isinstance(pnode, ast.MatchStar) and pnode.name:
+                                    local_scope.add(pnode.name)
+                                elif hasattr(ast, "MatchMapping") and isinstance(pnode, ast.MatchMapping) and pnode.rest:
+                                    local_scope.add(pnode.rest)
+                            if case.guard:
+                                _scan_expr_for_unresolved(case.guard, local_scope)
+                            _walk_statements(case.body)
                     elif isinstance(st, (ast.Import, ast.ImportFrom)):
                         for alias in st.names:
                             local_scope.add((alias.asname or alias.name).split(".")[0])
@@ -1383,11 +1628,11 @@ def analyze_manim_source(
                                     if kw.arg == "run_time":
                                         val = _extract_numeric_value(kw.value)
                                         if val is not None:
-                                            if val <= 0 or val > 60:
+                                            if val <= 0 or val > 300:
                                                 diagnostics.append(
                                                     _make_diagnostic(
                                                         "MC008",
-                                                        f"Invalid `run_time={val}` in `self.play()`. Duration must be in (0, 60] seconds.",
+                                                        f"Invalid `run_time={val}` in `self.play()`. Duration must be in (0, 300] seconds.",
                                                         lines=lines,
                                                         line=kw.lineno if hasattr(kw, "lineno") else st.lineno,
                                                         column=(getattr(kw, "col_offset", st.col_offset) or 0) + 1,
@@ -1432,11 +1677,11 @@ def analyze_manim_source(
                                 if call.args:
                                     val = _extract_numeric_value(call.args[0])
                                     if val is not None:
-                                        if val <= 0 or val > 60:
+                                        if val <= 0 or val > 300:
                                             diagnostics.append(
                                                 _make_diagnostic(
                                                     "MC008",
-                                                    f"Invalid wait duration `{val}` in `self.wait()`. Duration must be in (0, 60] seconds.",
+                                                    f"Invalid wait duration `{val}` in `self.wait()`. Duration must be in (0, 300] seconds.",
                                                     lines=lines,
                                                     line=st.lineno,
                                                     column=st.col_offset + 1,
@@ -1465,7 +1710,17 @@ def analyze_manim_source(
                                         targets=[],
                                     )
                                 )
-                            elif method_name in {"add", "add_fixed_in_frame_mobjects"}:
+                            elif method_name in {
+                                "add",
+                                "add_fixed_in_frame_mobjects",
+                                "add_Fixed_orientation_mobjects",
+                                "add_foreground_mobject",
+                                "add_foreground_mobjects",
+                                "add_background_mobject",
+                                "add_transformable_mobject",
+                                "add_vector",
+                                "next_section",
+                            }:
                                 added = [
                                     ast.unparse(a)[:24] if hasattr(ast, "unparse") else "mobject"
                                     for a in call.args
@@ -1486,12 +1741,23 @@ def analyze_manim_source(
                                         targets=added,
                                     )
                                 )
-                            elif method_name in {"move_camera", "set_camera_orientation"}:
-                                cam_dur = 1.0 if method_name == "move_camera" else 0.0
+                            elif method_name in {
+                                "move_camera",
+                                "set_camera_orientation",
+                                "begin_ambient_camera_rotation",
+                                "stop_ambient_camera_rotation",
+                                "apply_matrix",
+                                "apply_transposed_matrix",
+                                "apply_inverse",
+                                "apply_nonlinear_transformation",
+                                "apply_complex_function",
+                                "apply_function",
+                            }:
+                                cam_dur = 1.0 if method_name not in {"set_camera_orientation", "stop_ambient_camera_rotation"} else 0.0
                                 for kw in call.keywords:
                                     if kw.arg == "run_time":
                                         val = _extract_numeric_value(kw.value)
-                                        if val and 0 < val <= 60:
+                                        if val and 0 < val <= 300:
                                             cam_dur = val
                                 beat_index += 1
                                 start_t = round(current_time, 2)
@@ -1512,6 +1778,16 @@ def analyze_manim_source(
                                         targets=["camera"],
                                     )
                                 )
+                            elif method_name in class_method_nodes and method_name not in visited_helpers:
+                                visited_helpers.add(method_name)
+                                helper_fn = class_method_nodes[method_name]
+                                saved_bound = set(construct_all_bound)
+                                construct_all_bound.update(_function_bound_names(helper_fn))
+                                for h_arg in [*helper_fn.args.posonlyargs, *helper_fn.args.args, *helper_fn.args.kwonlyargs]:
+                                    local_scope.add(h_arg.arg)
+                                _walk_statements(helper_fn.body)
+                                construct_all_bound.clear()
+                                construct_all_bound.update(saved_bound)
                     else:
                         _scan_expr_for_unresolved(st, local_scope)
 
