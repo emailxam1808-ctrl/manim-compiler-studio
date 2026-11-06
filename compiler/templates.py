@@ -30,6 +30,78 @@ class ShapeTransformation(Scene):
 """,
     },
     {
+        "id": "quartic_function_analysis",
+        "name": "Khảo Sát Hàm Trùng Phương y = x⁴ - 2x² - 1",
+        "category": "Giải tích & Khảo sát hàm số",
+        "subject": "calculus",
+        "audience": "students",
+        "scene_name": "QuarticFunctionAnalysis",
+        "formula": "y = f(x) = x⁴ - 2x² - 1",
+        "description": "Khảo sát và vẽ đồ thị hàm số trùng phương y = x⁴ - 2x² - 1 với hệ trục tọa độ có số đo (include_numbers=True), cực đại (0, -1) và hai điểm cực tiểu (-1, -2), (1, -2) render bằng LaTeX MathTex chuẩn.",
+        "code": r"""# title: Khảo Sát Hàm Trùng Phương y = x⁴ - 2x² - 1
+# description: Đồ thị hàm trùng phương với trục tọa độ đánh số LaTeX và các điểm cực trị.
+from manim import *
+
+
+class QuarticFunctionAnalysis(Scene):
+    def construct(self):
+        self.camera.background_color = "#08111A"
+
+        axes = Axes(
+            x_range=[-2.5, 2.5, 1],
+            y_range=[-2.8, 3.2, 1],
+            x_length=7.5,
+            y_length=5.5,
+            axis_config={"color": GREY_B, "include_numbers": True, "font_size": 22},
+            tips=True,
+        ).shift(DOWN * 0.25)
+
+        axis_labels = axes.get_axis_labels(
+            x_label=MathTex("x", font_size=28),
+            y_label=MathTex("y", font_size=28),
+        )
+
+        equation = MathTex(
+            r"y = f(x) = x^4 - 2x^2 - 1",
+            font_size=34,
+            color=YELLOW_B,
+        ).to_edge(UP, buff=0.3)
+
+        graph = axes.plot(
+            lambda x: (x ** 4) - 2 * (x ** 2) - 1,
+            x_range=[-1.85, 1.85],
+            color=TEAL_B,
+            stroke_width=4,
+        )
+
+        p_max = Dot(axes.c2p(0, -1), color=RED, radius=0.08)
+        p_min1 = Dot(axes.c2p(-1, -2), color=GREEN, radius=0.08)
+        p_min2 = Dot(axes.c2p(1, -2), color=GREEN, radius=0.08)
+
+        label_max = MathTex(r"(0, -1)", font_size=22, color=RED).next_to(p_max, UR, buff=0.1)
+        label_min1 = MathTex(r"(-1, -2)", font_size=22, color=GREEN).next_to(p_min1, DOWN, buff=0.15)
+        label_min2 = MathTex(r"(1, -2)", font_size=22, color=GREEN).next_to(p_min2, DOWN, buff=0.15)
+
+        dashed_min1 = DashedLine(axes.c2p(-1, 0), axes.c2p(-1, -2), color=GREY_C, stroke_width=2)
+        dashed_min2 = DashedLine(axes.c2p(1, 0), axes.c2p(1, -2), color=GREY_C, stroke_width=2)
+
+        self.play(Create(axes), Write(axis_labels), FadeIn(equation), run_time=1.4)
+        self.play(Create(graph), run_time=2.0)
+        self.play(
+            Create(dashed_min1),
+            Create(dashed_min2),
+            FadeIn(p_max),
+            FadeIn(p_min1),
+            FadeIn(p_min2),
+            Write(label_max),
+            Write(label_min1),
+            Write(label_min2),
+            run_time=1.6,
+        )
+        self.wait(1.2)
+""",
+    },
+    {
         "id": "fourier_square_wave",
         "name": "Chuỗi Fourier Sóng Vuông (Fourier Series)",
         "category": "Giải tích & Xử lý tín hiệu",
@@ -341,6 +413,7 @@ class PolarRoseCurves(Scene):
 
 _SUBJECT_MAP = {
     "shape_transformation": ("geometry", "students"),
+    "quartic_function_analysis": ("calculus", "students"),
     "fourier_square_wave": ("calculus", "educators"),
     "unit_circle_sine": ("trigonometry", "students"),
     "riemann_integral": ("calculus", "educators"),
@@ -375,6 +448,7 @@ def generate_manim_from_prompt(
     lower = clean_prompt.lower()
 
     keyword_routes = [
+        (["trùng phương", "x^4", "x⁴", "cực trị", "cực đại", "cực tiểu", "khảo sát hàm"], "quartic_function_analysis"),
         (["pythagor", "tam giác vuông", "a^2", "a²"], "pythagorean_theorem"),
         (["sin", "cos", "đường tròn đơn vị", "unit circle", "lượng giác"], "unit_circle_sine"),
         (["taylor", "đa thức", "tiếp tuyến", "đạo hàm", "derivative", "tangent", "slope", "f(x)"], "taylor_series_cosine"),

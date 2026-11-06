@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import ast
 import builtins
+import os
+from pathlib import Path
 import re
 import shutil
 import time
@@ -102,8 +104,11 @@ KNOWN_MOBJECT_TYPES: set[str] = {
     "Sector",
     "Line",
     "DashedLine",
+    "DashedVMobject",
     "TangentLine",
     "Elbow",
+    "Angle",
+    "RightAngle",
     "Arrow",
     "Vector",
     "DoubleArrow",
@@ -362,6 +367,8 @@ KNOWN_MANIM_GLOBALS: set[str] = (
         "ManimColor",
         "rgb_to_color",
         "hex_to_rgb",
+        "TexTemplate",
+        "TexFontTemplates",
         "config",
         "tempconfig",
         "np",
@@ -389,9 +396,32 @@ KNOWN_MANIM_GLOBALS: set[str] = (
 SUPERSCRIPT_MAP = str.maketrans("0123456789+-=()ni", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿⁱ")
 SUBSCRIPT_MAP = str.maketrans("0123456789+-=()inajkxy", "₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ᵢₙₐⱼₖₓᵧ")
 
+EXTRA_LATEX_BIN_DIRS: tuple[str, ...] = (
+    str(Path.home() / "Library" / "TinyTeX" / "bin" / "universal-darwin"),
+    str(Path.home() / ".local" / "share" / "mamba" / "envs" / "manim" / "bin"),
+    str(Path.home() / ".local" / "bin"),
+    "/Library/TeX/texbin",
+    "/opt/homebrew/bin",
+    "/usr/local/bin",
+)
+
+
+def ensure_latex_environment() -> None:
+    """Ensure TinyTeX / TeX Live and Manim binary directories are on os.environ['PATH']."""
+    current_path = os.environ.get("PATH", "/usr/bin:/bin")
+    parts = [p for p in current_path.split(os.pathsep) if p]
+    for candidate in reversed(EXTRA_LATEX_BIN_DIRS):
+        if os.path.isdir(candidate) and candidate not in parts:
+            parts.insert(0, candidate)
+    os.environ["PATH"] = os.pathsep.join(parts)
+
+
+ensure_latex_environment()
+
 
 def has_system_latex() -> bool:
     """Return True if both latex and dvisvgm are available on PATH."""
+    ensure_latex_environment()
     return bool(shutil.which("latex") and shutil.which("dvisvgm"))
 
 

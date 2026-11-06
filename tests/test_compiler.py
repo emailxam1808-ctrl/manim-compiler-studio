@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import json
 import threading
 import unittest
@@ -16,6 +17,7 @@ from compiler import (
     compile_and_render,
     list_saved_animations,
 )
+from compiler.analyzer import _LatexFallbackTransformer, has_system_latex
 from compiler.renderer import ARTIFACTS_DIR, QUALITY_PRESETS
 from server import PROJECT_ROOT, create_server
 
@@ -132,7 +134,7 @@ class SecondScene(Scene):
         self.assertAlmostEqual(res.estimated_video_seconds, 3.5)
 
     def test_edge_case_mathtex_unicode_lowering_mc011(self) -> None:
-        """MathTex/Tex calls are safely lowered to Unicode Text when LaTeX is absent."""
+        """Native LaTeX preserves MathTex without MC011; fallback transformer lowers to Unicode Text."""
         code = r"""from manim import *
 
 class EulerIdentityScene(Scene):
@@ -140,11 +142,35 @@ class EulerIdentityScene(Scene):
         eq = MathTex(r"\int_{a}^{b} f(x) dx = \sum_{i=1}^{n} \alpha_i^2")
         self.play(Write(eq), run_time=0.8)
 """
+        self.assertTrue(has_system_latex(), "Expected native latex + dvisvgm installed on system")
         res = analyze_manim_source(code, quality="low")
         self.assertTrue(res.ok)
-        self.assertIn("Text(", res.lowered_code)
-        self.assertIn("∫", res.lowered_code)
-        self.assertIn("∑", res.lowered_code)
+        self.assertEqual(len([d for d in res.diagnostics if d.code == "MC011"]), 0)
+        self.assertIn("MathTex(", res.lowered_code)
+
+        # Also verify the fallback AST transformer directly when invoked
+        transformer = _LatexFallbackTransformer()
+        lowered_tree = transformer.visit(ast.parse(code))
+        ast.fix_missing_locations(lowered_tree)
+        lowered_src = ast.unparse(lowered_tree)
+        self.assertIn("Text(", lowered_src)
+        self.assertIn("∫", lowered_src)
+        self.assertIn("∑", lowered_src)
+
+    def test_happy_path_quartic_function_native_latex_and_axes_numbers(self) -> None:
+        """Render the exact quartic function scene with Axes(include_numbers=True) and MathTex labels."""
+        quartic_tpl = next(t for t in MANIM_TEMPLATES if t["id"] == "quartic_function_analysis")
+        res = compile_and_render(
+            quartic_tpl["code"],
+            scene_name="QuarticFunctionAnalysis",
+            quality="low",
+        )
+        self.assertTrue(res.ok, f"Quartic function render failed: {res.compiler_stderr}")
+        self.assertEqual(res.status, "compiled")
+        self.assertEqual(len(res.diagnostics), 0, f"Expected 0 diagnostics, got: {res.diagnostics}")
+        artifact_mp4 = ARTIFACTS_DIR / str(res.job_id) / "QuarticFunctionAnalysis.mp4"
+        self.assertTrue(artifact_mp4.is_file())
+        self.assertGreater(artifact_mp4.stat().st_size, 5000)
 
     def test_edge_case_deterministic_auto_fix(self) -> None:
         """auto_fix_manim_source repairs missing imports, legacy ManimGL, and invalid run_time."""

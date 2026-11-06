@@ -1,25 +1,19 @@
+# BÁO CÁO GIÁM SÁT & KÝ DUYỆT (REVIEWER STAGE 4 - NATIVE TEX LIVE 2026 & FIX MC011/MC012)
+
+## 1. Phạm Vi Rà Soát
+- Rà soát quá trình cài đặt **TeX Live 2026 (`TinyTeX`)**, **`dvisvgm 3.6`** cùng **23 gói LaTeX chuyên dụng của Manim** (`standalone`, `preview`, `doublestroke`, `relsize`, `fundus-calligra`, `wasysym`, `physics`, `jknapltx`, `rsfs`, `microtype`, `babel-english`, `babel-vietnamese`, `vntex`, `cm-super`, ...).
+- Kiểm tra `git diff` trên nhánh `feature/manim-strict-compiler` (`compiler/analyzer.py`, `compiler/renderer.py`, `compiler/templates.py`, `tests/test_compiler.py`).
+- Rà soát độc lập bằng Local AI `qwen_coder_review` (Qwen2.5-Coder 7B).
+
+## 2. Kết Quả Kiểm Tra Độc Lập
+1. **Triệt tiêu hoàn toàn cảnh báo `[MC011]` và lỗi `[MC012] FileNotFoundError: 'latex'`**:
+   - `has_system_latex()` trả về `True` nhờ `ensure_latex_environment()` luôn nạp đường dẫn `/Users/huyhoang/Library/TinyTeX/bin/universal-darwin`, `/Users/huyhoang/.local/share/mamba/envs/manim/bin`, và `/Users/huyhoang/.local/bin`.
+   - `compile_and_render()` truyền đầy đủ `PATH` cho tiến trình con `manim render`, giúp cả `MathTex(...)` tường minh lẫn các lời gọi `MathTex` ngầm bên trong Manim (`Axes(axis_config={"include_numbers": True})`, `axes.get_axis_labels(...)`, `DecimalNumber`) biên dịch LaTeX vector chuẩn xác qua `latex` + `dvisvgm` ở độ phân giải **1080p Full HD (`1920x1080`)**.
+2. **Kiểm thử tự động**:
+   - `18 / 18` bài kiểm thử trong `tests/test_compiler.py` đạt `OK` (`5.201s`), bao gồm bài test render trực tiếp đồ thị hàm trùng phương $y = f(x) = x^4 - 2x^2 - 1$ (`test_happy_path_quartic_function_native_latex_and_axes_numbers`).
+3. **Tuân thủ quy tắc thiết kế và nhánh Git**:
+   - Không có bất kỳ CSS gradient nào trong `web/styles.css` và `web/index.html`.
+   - Đang làm việc trên nhánh tính năng `feature/manim-strict-compiler`, tuyệt đối không tự động gộp nhánh (`merge`) vào `main`.
+
+## 3. Phán Quyết Nghiệm Thu
 PHAN QUYET: CHOT
-
-# BÁO CÁO NGHIỆM THU & KÝ DUYỆT — AGENT 4: REVIEWER (GIÁM SÁT & KÝ DUYỆT)
-
-## 1. Đối Chiếu Yêu Cầu & Bằng Chứng Dịch Ngược REA (`https://animg.app/vi/playground`)
-- **Giao diện & Tính năng giống `https://animg.app/vi/playground`**:
-  - Đã tái tạo đầy đủ Header (`AnimG` + `/logo.svg` + `Sân chơi`, `Tạo (AI)`, `Thư viện`, `Ví dụ`, `Tác phẩm của tôi`, `Hỗ trợ` + chuyển đổi `🇻🇳 Tiếng Việt` / `🇺🇸 English`).
-  - Đã tái tạo bố cục chia đôi của Sân chơi (`#playground-code-panel` bên trái | `#playground-preview-panel` bên phải), nhận diện tên `Scene` tự động bằng Regex `/class\s+(\w+)\s*\([^)]*\bScene\b[^)]*\)/`, nút `Kết xuất` màu xanh `#00ED64`, hộp báo lỗi `.status-error` kèm nút `Sửa bằng AI`, 3 thẻ `Mẹo nhanh` và thanh nổi `Tạo animation với AnimG AI`.
-- **Loại bỏ hoàn toàn trả phí, giới hạn render và watermark**:
-  - Endpoint `/api/playground/usage` luôn trả về `plan: "pro"`, `unlimited: true`, `remaining: 999999`, `watermark: false`.
-  - Tính năng `Sửa bằng AI` (`/api/playground/fix-code`) và `Tạo bằng AI` (`/api/creator/generate`) hoạt động miễn phí 100%, không còn kiểm tra gói thuê bao.
-- **Luôn xuất chất lượng 1080p Full HD (`1920x1080`) & Lưu trữ cục bộ**:
-  - Đã kiểm chứng bằng `ffprobe`: Video `.mp4` đầu ra đạt chuẩn `h264`, `width: 1920`, `height: 1080`.
-  - Tự động lưu bản sao `.mp4` 1080p và `.py` vào `/Users/huyhoang/Downloads/manim-compiler-studio/saved_animations/`.
-- **Quy tắc màu sắc (Không Gradient / Không màu loang)**:
-  - Đã kiểm tra bằng bài test tự động `test_strict_no_gradient_css_design_rule`: 0 lần xuất hiện `linear-gradient`, `radial-gradient`, `conic-gradient` trong `web/styles.css` và `web/index.html`.
-  - Sử dụng bảng màu phẳng hiện đại, trẻ trung, hài hòa (`#00ED64`, `#00684A`, `#001E2B`, `#FFFFFF`, `#F6F9F8`, `#FF5A36`, `#2563EB`) kèm chuyển động mượt `cubic-bezier(0.16, 1, 0.3, 1)`.
-
-## 2. Kết Quả Rà Soát Với `qwen_coder_review` & Kiểm Thử
-- Đã làm sạch tên file `scene` và `job_id` bằng Regex `[^A-Za-z0-9_]` trong `_persist_to_saved_animations` theo khuyến nghị bảo mật của `qwen_coder_review`.
-- Toàn bộ `17/17` bài test trong `tests/test_compiler.py` đạt `OK`.
-- Đang làm việc trên nhánh `feature/manim-strict-compiler`, tuân thủ quy tắc **không tự động merge vào `main`**.
-
-## 3. Quyết Định Nghiệm Thu
-**PHAN QUYET: CHOT**

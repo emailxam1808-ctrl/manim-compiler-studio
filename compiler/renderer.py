@@ -250,9 +250,10 @@ def compile_and_render(
         script_path.write_text(effective_code, encoding="utf-8")
 
         env = os.environ.copy()
+        tinytex_bin = str(Path.home() / "Library" / "TinyTeX" / "bin" / "universal-darwin")
         mamba_bin = str(Path.home() / ".local" / "share" / "mamba" / "envs" / "manim" / "bin")
         local_bin = str(Path.home() / ".local" / "bin")
-        env["PATH"] = f"{mamba_bin}:{local_bin}:{env.get('PATH', '/usr/bin:/bin')}"
+        env["PATH"] = f"{tinytex_bin}:{mamba_bin}:{local_bin}:{env.get('PATH', '/usr/bin:/bin')}"
 
         cmd = [
             manim_bin,
