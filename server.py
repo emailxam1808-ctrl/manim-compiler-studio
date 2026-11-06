@@ -162,6 +162,16 @@ class ManimCompilerRequestHandler(BaseHTTPRequestHandler):
             if not str(target_file).startswith(str(ARTIFACTS_DIR.resolve())) or not target_file.is_file():
                 self._send_json({"ok": False, "error": "Artifact not found."}, HTTPStatus.NOT_FOUND)
                 return
+            if target_file.suffix.lower() == ".py":
+                raw = target_file.read_bytes()
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", "text/x-python; charset=utf-8")
+                self.send_header("Content-Disposition", f'attachment; filename="{target_file.name}"')
+                self.send_header("Content-Length", str(len(raw)))
+                self.send_header("Cache-Control", "no-cache")
+                self.end_headers()
+                self.wfile.write(raw)
+                return
             self._serve_file_with_range(target_file, content_type="video/mp4")
             return
 
@@ -263,7 +273,8 @@ class ManimCompilerRequestHandler(BaseHTTPRequestHandler):
             code = str(body.get("code", ""))
             scene_name = body.get("scene_name")
             quality = str(body.get("quality", "high"))
-            res = compile_and_render(code, scene_name=scene_name, quality=quality)
+            timeout_sec = int(body.get("timeout_sec", 600))
+            res = compile_and_render(code, scene_name=scene_name, quality=quality, timeout_sec=timeout_sec)
             payload = res.to_dict()
             payload["resolution"] = "1920x1080"
             payload["saved_dir"] = str(SAVED_ANIMATIONS_DIR)
@@ -301,12 +312,12 @@ class ManimCompilerRequestHandler(BaseHTTPRequestHandler):
         self._send_json({"ok": False, "error": f"Unknown endpoint {path}"}, HTTPStatus.NOT_FOUND)
 
 
-def create_server(host: str = "127.0.0.1", port: int = 8765) -> ThreadingHTTPServer:
+def create_server(host: str = "0.0.0.0", port: int = 8765) -> ThreadingHTTPServer:
     return ThreadingHTTPServer((host, port), ManimCompilerRequestHandler)
 
 
 if __name__ == "__main__":
-    host = os.environ.get("MANIM_STUDIO_HOST", "127.0.0.1")
+    host = os.environ.get("MANIM_STUDIO_HOST", "0.0.0.0")
     port = int(os.environ.get("MANIM_STUDIO_PORT", "8765"))
     httpd = create_server(host, port)
     print(f"AnimG 1080p Unlimited Playground listening on http://{host}:{port} ({MANIM_VERSION_STR})")

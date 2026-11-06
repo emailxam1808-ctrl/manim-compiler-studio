@@ -170,6 +170,8 @@
     chkFollowPlayback: document.getElementById("chkFollowPlayback"),
     btnCheckAst: document.getElementById("btnCheckAst"),
     btnDownloadPy: document.getElementById("btnDownloadPy"),
+    btnExportCodeTop: document.getElementById("btnExportCodeTop"),
+    btnExportSource: document.getElementById("btnExportSource"),
     btnToggleInspector: document.getElementById("btnToggleInspector"),
     btnCloseInspector: document.getElementById("btnCloseInspector"),
     inspectorDrawer: document.getElementById("inspectorDrawer"),
@@ -767,7 +769,8 @@
               `</div>` +
               `<div class="catalog-card-footer">` +
                 `<span class="mono" style="font-size:12px;color:#00684A;font-weight:700;">${escapeHtml(item.size_kb)} KB</span>` +
-                `<div style="display:flex;gap:8px;">` +
+                `<div style="display:flex;gap:8px;flex-wrap:wrap;">` +
+                  `<button type="button" class="btn-secondary-sm btn-download-saved-py" data-saved-idx="${idx}" title="Tải file mã nguồn .py về máy">Tải Code .py</button>` +
                   `<a class="btn-secondary-sm" href="${escapeHtml(item.video_url)}" download="${escapeHtml(item.scene_name)}_1080p.mp4" style="text-decoration:none;">Tải MP4</a>` +
                   `<button type="button" class="btn-primary-sm btn-load-saved" data-saved-idx="${idx}" style="cursor:pointer;">Mở trong Sân chơi</button>` +
                 `</div>` +
@@ -775,6 +778,14 @@
             `</div>`
         )
         .join("");
+
+      el.savedAnimationsGrid.querySelectorAll(".btn-download-saved-py").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const item = state.savedAnimations[Number(btn.getAttribute("data-saved-idx"))];
+          if (!item) return;
+          downloadPythonSource(item.code || "", item.scene_name || "ManimScene");
+        });
+      });
 
       el.savedAnimationsGrid.querySelectorAll(".btn-load-saved").forEach((btn) => {
         btn.addEventListener("click", async () => {
@@ -881,13 +892,25 @@
     link.click();
   }
 
-  function downloadPythonSource() {
-    const blob = new Blob([el.codeEditor.value], { type: "text/x-python;charset=utf-8" });
+  function downloadPythonSource(codeToExport = null, defaultName = null) {
+    const rawCode = typeof codeToExport === "string" ? codeToExport : (el.codeEditor.value || "");
+    if (!rawCode.trim()) return;
+    const sceneName = (
+      defaultName ||
+      el.sceneSelect.value ||
+      el.sceneHeaderTitle.textContent ||
+      "ManimScene"
+    ).trim().replace(/[^a-zA-Z0-9_]/g, "_") || "ManimScene";
+    const filename = `${sceneName}.py`;
+
+    const blob = new Blob([rawCode], { type: "text/x-python;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${(el.sceneHeaderTitle.textContent || "manim_scene").toLowerCase()}.py`;
+    a.download = filename;
+    document.body.appendChild(a);
     a.click();
+    document.body.removeChild(a);
     URL.revokeObjectURL(url);
   }
 
@@ -1024,7 +1047,9 @@
     el.btnOverlayAutoFix.addEventListener("click", () => runAutoFix());
     el.btnCompileRender.addEventListener("click", () => runFullCompileAndRender());
     el.btnCapturePng.addEventListener("click", captureVideoFramePng);
-    el.btnDownloadPy.addEventListener("click", downloadPythonSource);
+    el.btnDownloadPy.addEventListener("click", () => downloadPythonSource());
+    el.btnExportCodeTop?.addEventListener("click", () => downloadPythonSource());
+    el.btnExportSource?.addEventListener("click", () => downloadPythonSource());
 
     el.btnToggleInspector.addEventListener("click", () => {
       el.inspectorDrawer.classList.toggle("hidden");

@@ -167,6 +167,7 @@ class CompilationResult:
     stages: list[CompilationStageMetric] = field(default_factory=list)
     ast_summary: dict[str, Any] = field(default_factory=dict)
     video_url: str | None = None
+    source_code_url: str | None = None
     job_id: str | None = None
     cache_hit: bool = False
     total_duration_ms: float = 0.0
@@ -190,6 +191,7 @@ class CompilationResult:
             "stages": [s.to_dict() for s in self.stages],
             "ast_summary": self.ast_summary,
             "video_url": self.video_url,
+            "source_code_url": self.source_code_url,
             "job_id": self.job_id,
             "cache_hit": self.cache_hit,
             "total_duration_ms": round(self.total_duration_ms, 2),

@@ -441,6 +441,44 @@ class UndefinedSymbolScene(Scene):
         self.assertEqual(saved_items[0]["resolution"], "1920x1080")
         self.assertTrue(Path(saved_items[0]["saved_mp4_path"]).is_file())
 
+    def test_happy_path_export_source_code_and_py_artifact_endpoint(self) -> None:
+        """Verify that Python source code .py is saved alongside MP4 and downloadable via HTTP."""
+        code = """from manim import *
+
+class ExportSourceScene(Scene):
+    def construct(self):
+        c = Circle(color=RED)
+        self.play(Create(c), run_time=0.4)
+        self.wait(0.1)
+"""
+        res = compile_and_render(code, scene_name="ExportSourceScene", quality="low")
+        self.assertTrue(res.ok, f"Render failed: {res.compiler_stderr}")
+        self.assertIsNotNone(res.source_code_url)
+        self.assertIn("/ExportSourceScene.py", res.source_code_url)
+
+        py_artifact = ARTIFACTS_DIR / str(res.job_id) / "ExportSourceScene.py"
+        self.assertTrue(py_artifact.is_file(), "Expected .py source code artifact on disk")
+        self.assertEqual(py_artifact.read_text(encoding="utf-8"), code)
+
+        # Test HTTP download endpoint for .py file
+        httpd = create_server("127.0.0.1", 0)
+        port = httpd.server_address[1]
+        thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+        thread.start()
+        try:
+            base = f"http://127.0.0.1:{port}"
+            with urlopen(f"{base}{res.source_code_url}", timeout=5) as resp:
+                self.assertEqual(resp.status, 200)
+                ctype = resp.headers.get("Content-Type", "")
+                cdisp = resp.headers.get("Content-Disposition", "")
+                self.assertIn("text/x-python", ctype)
+                self.assertIn("ExportSourceScene.py", cdisp)
+                body = resp.read().decode("utf-8")
+                self.assertEqual(body, code)
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+
     def test_strict_no_gradient_css_design_rule(self) -> None:
         """Verify that web/styles.css and web/index.html contain zero CSS gradients."""
         css_text = (PROJECT_ROOT / "web" / "styles.css").read_text(encoding="utf-8").lower()

@@ -184,6 +184,7 @@ def _persist_to_saved_animations(
             "resolution": preset["resolution"],
             "fps": preset["fps"],
             "video_url": res.video_url,
+            "source_url": res.source_code_url,
             "saved_mp4_path": str(saved_mp4_path),
             "saved_py_path": str(saved_py_path),
             "size_kb": max(1, mp4_path.stat().st_size // 1024),
@@ -226,6 +227,7 @@ def compile_and_render(
 
     job_dir = ARTIFACTS_DIR / job_id
     output_mp4 = job_dir / f"{target_scene}.mp4"
+    output_py = job_dir / f"{target_scene}.py"
 
     # Check segment/artifact cache
     p4_start = time.perf_counter()
@@ -234,6 +236,9 @@ def compile_and_render(
         result.cache_hit = True
         result.status = "compiled"
         result.video_url = f"/api/artifacts/{job_id}/{target_scene}.mp4"
+        result.source_code_url = f"/api/artifacts/{job_id}/{target_scene}.py"
+        if not output_py.is_file():
+            output_py.write_text(code, encoding="utf-8")
         result.stages.append(
             CompilationStageMetric(
                 id="manim_render",
@@ -324,6 +329,11 @@ def compile_and_render(
         if needs_vietnamese_tex(effective_code) and manim_python.is_file():
             cmd = [str(manim_python), "-c", VIETNAMESE_TEX_LAUNCHER, *cmd[1:]]
 
+        # Dynamic timeout: scale with estimated scene duration and FPS to allow rendering long/complex animations
+        est_sec = max(1.0, result.estimated_video_seconds or 10.0)
+        fps_factor = 25 if preset.get("fps", 30) >= 60 else 15
+        effective_timeout = max(300, int(est_sec * fps_factor), timeout_sec)
+
         try:
             proc = subprocess.run(
                 cmd,
@@ -331,7 +341,7 @@ def compile_and_render(
                 env=env,
                 capture_output=True,
                 text=True,
-                timeout=timeout_sec,
+                timeout=effective_timeout,
                 check=False,
             )
         except subprocess.TimeoutExpired:
@@ -341,11 +351,11 @@ def compile_and_render(
             result.diagnostics.append(
                 _make_diagnostic(
                     "MC012",
-                    f"Manim 1080p rendering exceeded hard timeout of {timeout_sec}s.",
+                    f"Manim 1080p rendering exceeded timeout of {effective_timeout}s for ~{est_sec:.1f}s animation.",
                     lines=code.splitlines(),
                     line=1,
                     column=1,
-                    suggestion="Reduce `run_time` or simplify complex Mobjects.",
+                    suggestion="Switch to preset '1080p · 30 FPS (Nhanh)' for faster rendering or reduce scene run_time.",
                 )
             )
             result.stages.append(
@@ -427,6 +437,7 @@ def compile_and_render(
         p5_start = time.perf_counter()
         job_dir.mkdir(parents=True, exist_ok=True)
         shutil.copy2(mp4_candidates[0], output_mp4)
+        output_py.write_text(code, encoding="utf-8")
         size_kb = max(1, output_mp4.stat().st_size // 1024)
         p5_ms = (time.perf_counter() - p5_start) * 1000.0
 
@@ -451,6 +462,7 @@ def compile_and_render(
         result.ok = True
         result.status = "compiled"
         result.video_url = f"/api/artifacts/{job_id}/{target_scene}.mp4"
+        result.source_code_url = f"/api/artifacts/{job_id}/{target_scene}.py"
         result.total_duration_ms = (time.perf_counter() - t0) * 1000.0
         _persist_to_saved_animations(result, code, output_mp4, preset)
         _record_job(result)

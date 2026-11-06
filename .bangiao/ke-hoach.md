@@ -1,37 +1,38 @@
-# BẢN VẼ THI CÔNG — AGENT 1: PLANNER (KIẾN TRÚC SƯ)
-**Dự án**: Tích hợp Native LaTeX (`TeX Live 2026` + `dvisvgm 3.6`) & Khắc phục triệt để lỗi `MC011` / `MC012 FileNotFoundError: 'latex'`
-**Nhánh Git**: `feature/manim-strict-compiler`
+# KẾ HOẠCH THI CÔNG: TÍNH NĂNG XUẤT SOURCE CODE (PYTHON .PY) CHO ANIMG 1080P MANIM STUDIO
 
 ## CÂU HỎI CÒN BỎ NGỎ
-- Không có câu hỏi bỏ ngỏ.
+*(Không có. Yêu cầu rõ ràng: người dùng muốn tính năng xuất source code Python (.py) từ phần mềm).*
 
 ---
 
-## 1. Nguyên Nhân Gốc Rễ Của Lỗi Người Dùng Gặp Phải
-Khi người dùng chạy đoạn mã khảo sát và vẽ đồ thị hàm trùng phương bậc 4 (`y = f(x) = x^4 - 2x^2 - 1`) có sử dụng:
-- `x_label=MathTex("x", font_size=28)`
-- `y_label=MathTex("y", font_size=28)`
-- `equation = MathTex(...)`
-- `label_max = MathTex(r"(0, -1)", ...)`
-- `label_min1 = MathTex(r"(-1, -2)", ...)`
-- `label_min2 = MathTex(r"(1, -2)", ...)`
-- `Axes(..., axis_config={"include_numbers": True})`
-
-Hệ thống trước đó chưa có trình biên dịch `latex` và `dvisvgm` trên macOS nên:
-1. Các lời gọi `MathTex` trực tiếp bị hạ bậc sang `Text` Unicode (cảnh báo `MC011`).
-2. Tuy nhiên, bên trong thư viện Manim, khi khởi tạo `Axes` có `include_numbers=True` hoặc `get_axis_labels`, Manim tự động gọi lớp `DecimalNumber` -> `MathTex` nội bộ và gọi trực tiếp tiến trình hệ thống `latex`, dẫn tới lỗi runtime:
-   `[MC012] Manim Runtime Error: FileNotFoundError: [Errno 2] No such file or directory: 'latex'`.
+## 1. Mục Tiêu & Yêu Cầu Thiết Kế
+1. **Trải nghiệm người dùng trực quan, dễ tìm thấy chức năng xuất source code**:
+   - **Vị trí 1 (Video Actions Bar)**: Đặt nút "Xuất Source Code (.py)" ngay cạnh nút "Chụp ảnh 1080p (.png)" và "Tải Video 1080p (.mp4)" ở khu vực điều khiển video chính. Người dùng sau khi xem video có thể bấm 1 click để tải ngay mã nguồn Python tạo ra video đó.
+   - **Vị trí 2 (Editor Toolbar Header)**: Thêm nút "Xuất file .py" trực quan cạnh nút "Sao chép mã" (`btnCopyCode`) ở góc trên của trình soạn thảo.
+   - **Vị trí 3 (Thư viện Hoạt Ảnh Đã Lưu - Saved Animations)**: Thêm nút "Tải Code .py" bên cạnh nút "Tải MP4" và "Tải vào Editor" cho từng animation được lưu trên máy.
+2. **Backend & Lưu trữ đĩa**:
+   - Đảm bảo backend lưu trữ file `.py` kèm theo mọi job render trong `.manim_builds/{job_id}/{scene_name}.py` và `saved_animations/{scene_name}_{job_id}.py`.
+   - Bổ sung endpoint tải file nguồn: `/api/artifacts/{job_id}/{scene_name}.py` với header `Content-Disposition: attachment; filename="{scene_name}.py"`.
+3. **Quy tắc thiết kế UI**:
+   - Sử dụng gam màu phẳng hiện đại, năng động (`#00ED64`, `#001E2B`, `#2563EB`, `#FFFFFF`, v.v.).
+   - Tuyệt đối **KHÔNG** sử dụng bất kỳ gradient nào (`linear-gradient`, `radial-gradient`, `conic-gradient`).
+4. **Kiểm thử**:
+   - Kiểm tra tải file .py từ frontend (Blob download) và từ backend endpoint qua HTTP GET.
+   - Toàn bộ test suite unittest phải đạt 100% PASSED.
 
 ---
 
-## 2. Giải Pháp Triệt Để
-1. **Cài đặt đầy đủ bộ công cụ Native TeX Live 2026 (`TinyTeX`) + `dvisvgm 3.6` + 23 gói toán học chuẩn của Manim**:
-   - Đã tải và cài đặt tại `/Users/huyhoang/Library/TinyTeX/bin/universal-darwin/` và liên kết символический (symlink) vào `/Users/huyhoang/.local/bin/` cũng như `/Users/huyhoang/.local/share/mamba/envs/manim/bin/`.
-   - Các gói LaTeX đã cài đặt: `dvisvgm`, `standalone`, `preview`, `doublestroke`, `relsize`, `fundus-calligra`, `wasysym`, `physics`, `jknapltx`, `rsfs`, `microtype`, `babel-english`, `babel-vietnamese`, `vntex`, `cm-super`.
-2. **Cập nhật `compiler/analyzer.py` và `compiler/renderer.py`**:
-   - Tự động nạp đường dẫn `/Users/huyhoang/Library/TinyTeX/bin/universal-darwin`, `/Users/huyhoang/.local/share/mamba/envs/manim/bin` và `/Users/huyhoang/.local/bin` vào biến môi trường `os.environ["PATH"]` ngay khi khởi động module và trong mọi tiến trình con `manim render`.
-   - Khi `has_system_latex()` trả về `True` (đã có `latex` và `dvisvgm`), giữ nguyên 100% các lệnh `MathTex` và `Tex` để Manim kết xuất vector LaTeX nguyên bản sắc nét mà không phát sinh cảnh báo `MC011` hay lỗi `MC012`.
-   - Bổ sung thêm bài toán mẫu **"Khảo sát & Đồ thị hàm bậc 4 trùng phương (`y = x⁴ - 2x² - 1`)"** vào thư viện mẫu để người dùng có thể chạy trực tiếp ngay trên giao diện.
-3. **Cập nhật bộ kiểm thử `tests/test_compiler.py`**:
-   - Kiểm tra `has_system_latex() == True`.
-   - Kiểm thử kết xuất thực tế 1080p cho bài toán hàm bậc 4 trùng phương có dùng `Axes(axis_config={"include_numbers": True})`, `MathTex("x")`, `MathTex("y")`, `MathTex(r"y = f(x) = x^4 - 2x^2 - 1")` và các điểm cực trị `(0, -1)`, `(-1, -2)`, `(1, -2)`.
+## 2. Kế Hoạch Thay Đổi Tệp Cụ Thể
+1. `compiler/renderer.py`:
+   - Khi render hoàn tất hoặc cache hit, lưu thêm file `{target_scene}.py` vào `job_dir` (`.manim_builds/{job_id}/{target_scene}.py`).
+2. `server.py`:
+   - Cập nhật `/api/artifacts/` để phục vụ cả file `.py` (MIME `text/x-python; charset=utf-8`) kèm `Content-Disposition: attachment` bên cạnh file `.mp4`.
+3. `web/index.html`:
+   - Thêm nút `btnExportSourceCode` ("Xuất Code Python (.py)") vào `video-action-buttons` ở Video Actions Bar.
+   - Thêm nút `btnEditorExportPy` ("Xuất .py") vào `editor-header-actions` cạnh `btnCopyCode`.
+4. `web/app.js`:
+   - Cập nhật logic tải file: lấy tên scene chuẩn xác, lưu tên file `{scene_name}.py`.
+   - Gắn sự kiện cho các nút xuất code mới.
+   - Bổ sung nút "Tải Code .py" trong danh sách `Saved Animations`.
+5. `tests/test_compiler.py`:
+   - Bổ sung unit test kiểm tra việc tạo file `.py` trong artifact directory và endpoint tải `.py` từ HTTP server.
