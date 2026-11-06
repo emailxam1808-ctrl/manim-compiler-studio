@@ -572,11 +572,16 @@
     if (res.compiler_stderr) logLines.push("\n" + res.compiler_stderr);
     el.compilerLogOutput.textContent = logLines.join("\n");
 
+    const p4 = state.stages.find((s) => s.id === "manim_render");
+    const speedDetail = p4 && p4.detail && p4.detail.includes("Tốc độ:")
+      ? p4.detail.split("·")[1]?.trim() || ""
+      : "";
+
     el.pipelineSummaryText.textContent =
       errCount > 0
         ? `${errCount} lỗi cần sửa`
         : isFullRender
-          ? `Đã xuất 1080p (${res.total_duration_ms} ms${res.cache_hit ? " · Cache" : ""})`
+          ? `Đã xuất 1080p (${res.total_duration_ms} ms${res.cache_hit ? " · Cache ⚡" : (speedDetail ? " · " + speedDetail : "")})`
           : `AST hợp lệ (${res.total_duration_ms} ms)`;
 
     renderDiagnosticsPanel();
@@ -712,7 +717,10 @@
         el.manimVideo.play().catch(() => {});
 
         const fpsLabel = state.quality === "high" ? "60fps" : "30fps";
-        el.renderStatusBadge.textContent = `1080p Full HD · 1920×1080 · ${fpsLabel}`;
+        const durSec = ((data.total_duration_ms || 0) / 1000).toFixed(1);
+        el.renderStatusBadge.textContent = data.cache_hit
+          ? `1080p Full HD · ${fpsLabel} · Cache ⚡ (0.0s)`
+          : `1080p Full HD · ${fpsLabel} · Xong trong ${durSec}s`;
         el.btnDownloadMp4.href = data.video_url;
         el.btnDownloadMp4.download = `${data.scene_name || "manim"}_1080p.mp4`;
         el.btnDownloadMp4.classList.remove("disabled-link");

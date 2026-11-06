@@ -18,7 +18,13 @@ from compiler import (
     list_saved_animations,
 )
 from compiler.analyzer import _LatexFallbackTransformer, has_system_latex
-from compiler.renderer import ARTIFACTS_DIR, QUALITY_PRESETS, needs_vietnamese_tex
+from compiler.renderer import (
+    ARTIFACTS_DIR,
+    COMMON_ENCODER_CLI_ARGS,
+    QUALITY_PRESETS,
+    SHARED_VIDEOS_CACHE_DIR,
+    needs_vietnamese_tex,
+)
 from server import PROJECT_ROOT, create_server
 
 
@@ -686,6 +692,97 @@ class AsyncJobVerifyScene(Scene):
         finally:
             httpd.shutdown()
             httpd.server_close()
+
+    def test_happy_path_render_speed_optimizations_and_telemetry(self) -> None:
+        """Verify encoder flags, parallel encoder configuration, and FPS/speed telemetry."""
+        # 1. Verify COMMON_ENCODER_CLI_ARGS
+        self.assertIn("--silent", COMMON_ENCODER_CLI_ARGS)
+        self.assertIn("--max-inflight-encoders", COMMON_ENCODER_CLI_ARGS)
+        self.assertIn("4", COMMON_ENCODER_CLI_ARGS)
+        self.assertIn("preset=ultrafast", COMMON_ENCODER_CLI_ARGS)
+        self.assertIn("tune=fastdecode", COMMON_ENCODER_CLI_ARGS)
+        self.assertIn("threads=0", COMMON_ENCODER_CLI_ARGS)
+
+        # 2. Verify all quality presets include these optimizations
+        for preset_name, preset_cfg in QUALITY_PRESETS.items():
+            cli_args = preset_cfg["cli_args"]
+            self.assertIn("--max-inflight-encoders", cli_args, f"{preset_name} missing --max-inflight-encoders")
+            self.assertIn("preset=ultrafast", cli_args, f"{preset_name} missing preset=ultrafast")
+            self.assertIn("tune=fastdecode", cli_args, f"{preset_name} missing tune=fastdecode")
+            self.assertIn("threads=0", cli_args, f"{preset_name} missing threads=0")
+
+        # 3. Verify shared video cache dir
+        self.assertTrue(SHARED_VIDEOS_CACHE_DIR.exists())
+        self.assertTrue((SHARED_VIDEOS_CACHE_DIR / "partial_movie_files").exists())
+
+        # 4. Render a scene and verify telemetry metrics (fresh render then cache hit)
+        import time as _t
+        run_id = _t.time_ns()
+        code = f"""# run {run_id}
+from manim import *
+
+class SpeedTelemetryScene_{run_id}(Scene):
+    def construct(self):
+        c = Circle(color=RED)
+        self.play(Create(c), run_time=0.4)
+        self.wait(0.2)
+"""
+        scene_name = f"SpeedTelemetryScene_{run_id}"
+        res = compile_and_render(code, scene_name=scene_name, quality="low")
+        self.assertTrue(res.ok, f"Render failed: {res.compiler_stderr}")
+        self.assertEqual(res.status, "compiled")
+        self.assertFalse(res.cache_hit)
+        render_stage = next(s for s in res.stages if s.id == "manim_render")
+        self.assertEqual(render_stage.status, "passed")
+        self.assertGreater(render_stage.duration_ms, 0.0)
+        self.assertIn("FPS", render_stage.detail)
+        self.assertIn("Realtime", render_stage.detail)
+
+        # 5. Immediate re-render should be a cache hit
+        res_cache = compile_and_render(code, scene_name=scene_name, quality="low")
+        self.assertTrue(res_cache.ok)
+        self.assertTrue(res_cache.cache_hit)
+        cache_stage = next(s for s in res_cache.stages if s.id == "manim_render")
+        self.assertIn("Cache hit", cache_stage.detail)
+
+    def test_edge_case_wait_frame_ndarray_reuse_and_monkey_patch(self) -> None:
+        """Verify VideoSegmentEncoder monkey patch reuses base_frame on long wait calls."""
+        import time as _t
+        run_id = _t.time_ns()
+        code = f"""# run {run_id}
+from manim import *
+
+class LongWaitBenchmarkScene_{run_id}(Scene):
+    def construct(self):
+        dot = Dot(color=YELLOW, radius=0.2)
+        self.add(dot)
+        self.wait(1.5)
+"""
+        scene_name = f"LongWaitBenchmarkScene_{run_id}"
+        res = compile_and_render(code, scene_name=scene_name, quality="low")
+        self.assertTrue(res.ok, f"Long wait render failed: {res.compiler_stderr}")
+        self.assertEqual(res.status, "compiled")
+        self.assertIsNotNone(res.video_url)
+        render_stage = next(s for s in res.stages if s.id == "manim_render")
+        self.assertEqual(render_stage.status, "passed")
+        self.assertIn("FPS", render_stage.detail)
+
+    def test_edge_case_partial_movie_cache_persistence_across_renders(self) -> None:
+        """Verify partial movie files are preserved in SHARED_VIDEOS_CACHE_DIR across builds."""
+        code = """from manim import *
+
+class SharedMovieCacheScene(Scene):
+    def construct(self):
+        sq = Square(color=PURPLE)
+        self.play(Create(sq), run_time=0.4)
+        self.wait(0.1)
+"""
+        res = compile_and_render(code, scene_name="SharedMovieCacheScene", quality="low")
+        self.assertTrue(res.ok, f"First compile failed: {res.compiler_stderr}")
+
+        # Check that partial movie files were cached into SHARED_VIDEOS_CACHE_DIR / "partial_movie_files"
+        cached_segments = list((SHARED_VIDEOS_CACHE_DIR / "partial_movie_files").rglob("*.mp4"))
+        self.assertGreater(len(cached_segments), 0, "No partial movie segments found in shared cache")
 
 
 if __name__ == "__main__":

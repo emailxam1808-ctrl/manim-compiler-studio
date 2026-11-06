@@ -1,72 +1,71 @@
-# KẾ HOẠCH THI CÔNG: KHẮC PHỤC TRIỆT ĐỂ CÁC LỖI WEB & TƯƠNG THÍCH TOÀN DIỆN MANIM 1080P
+# KẾ HOẠCH TỐI ƯU HOÁ THỜI GIAN RENDER VIDEO (AGENT 1: PLANNER)
 
 ## CÂU HỎI CÒN BỎ NGỎ
-*(Không có — Yêu cầu của người dùng đã rõ ràng: sửa toàn bộ lỗi web đang gặp phải, đảm bảo chạy ổn định trên mọi kịch bản Manim, tự kiểm thử đa dạng các trường hợp và đảm bảo độ chính xác tuyệt đối).*
+*(Không có. Yêu cầu rõ ràng: Tối ưu hoá thời gian kết xuất video Manim chuẩn 1080p nhanh nhất có thể mà vẫn đảm bảo độ phân giải Full HD 1920x1080 và tính chính xác của hoạt ảnh).*
 
 ---
 
-## 1. Phân Tích Nguyên Nhân Gốc Rễ (Root Cause Analysis từ Nhật Ký Hệ Thống)
-
-Qua kiểm tra trực tiếp nhật ký hệ thống Cloud (`fly logs`) và phân tích hiệu năng (`cProfile`), chúng ta xác định **5 nguyên nhân kỹ thuật cốt lõi** gây lỗi trên web:
-
-1. **Lỗi Cold-Boot 27 giây gây `502 Bad Gateway / instance refused connection` khi máy chủ thức dậy**:
-   - Khi container khởi động lại, `compiler/analyzer.py` gọi `import manim` ở cấp module (mất ~12 giây trên CPU chia sẻ) và `server.py` gọi tiếp `subprocess.run(["manim", "--version"])` (mất thêm ~12 giây) **trước khi** mở cổng HTTP `8765`.
-   - Tổng thời gian khởi động mất 24–27 giây, vượt quá ngưỡng chờ 8.5 giây (15 lần thử) của Fly.io Proxy.
-2. **Lỗi ngắt kết nối HTTP đồng bộ (`SyntaxError: Unexpected end of JSON input`)**:
-   - Giao diện `web/app.js` gửi một kết nối `POST /api/playground/render` duy nhất và chờ đồng bộ suốt nhiều phút.
-   - Khi kết nối HTTP không truyền byte nào trong lúc render cảnh dài (như `WaterCycle60s` 60 giây), hoặc khi máy ảo Trial của Fly.io tự động reset định kỳ mỗi 5 phút (`Trial machine stopping. To run for longer than 5m0s`), kết nối bị đóng đột ngột khiến trình duyệt nhận chuỗi rỗng và báo lỗi `Unexpected end of JSON input`.
-3. **Nút cổ chai hiệu năng trong Manim khi chạy cảnh dài có `always_redraw` / `DecimalNumber` / `Polygon` dày**:
-   - Qua `cProfile`, `DecimalNumber.set_value` gọi `copy.deepcopy` trên đối tượng `SingleStringMathTex` (chứa `id_to_vgroup_dict` nặng) hàng nghìn lần mỗi giây và biên dịch lại 12 file LaTeX cho các chữ số `0-9`, `.`, `-` mỗi lần tạo thư mục tạm mới.
-   - Các hàm `VMobject.set_points_smoothly` với >500 điểm và `Polygon` với 2.000 đỉnh trên mỗi khung hình làm tăng thời gian tính toán lên gấp 5–10 lần.
-   - Phương thức `Text.set_text(...)` trong `WaterCycle60s` trên Manim CE v0.18 chỉ gán thuộc tính mà không cập nhật hình ảnh chữ trên màn hình.
-4. **Lỗi biên dịch LaTeX với biến động (Dynamic Variables / f-strings)**:
-   - Hàm `needs_vietnamese_tex(code)` và `_LatexFallbackTransformer` trước đây chỉ kiểm tra chuỗi hằng (`ast.Constant`). Nếu người dùng truyền biến hoặc f-string chứa tiếng Việt hoặc công thức lỗi vào `MathTex(my_var)`, hệ thống không kích hoạt `TexTemplate` tiếng Việt hoặc không thể hạ cấp AST tĩnh.
-5. **Các trường hợp biên trong bộ phân tích tĩnh AST (`MC009` / `MC010`)**:
-   - Sử dụng `from math import *` hoặc `from numpy import *` chưa nạp danh sách hàm toán học vào `module_scope_names`.
-   - Biến gán ở cấp module bên trong khối `if/try/for`, toán tử walrus `:=` (`ast.NamedExpr`), cấu trúc `match/case` (`ast.Match`), hoặc các cảnh tổ chức code thành phương thức phụ (`self.helper()`) / `LinearTransformationScene` (`self.apply_matrix(...)`) có thể bị báo nhầm `MC009` hoặc `MC010`.
+## 1. Mục Tiêu & Phạm Vi Kỹ Thuật
+Tối ưu hóa toàn diện thời gian kết xuất (render time) cho mọi chương trình Manim trong Studio (cả môi trường local và cloud Fly.io), duy trì chuẩn xuất bản Full HD **1920×1080 (1080p)**:
+1. Giảm thời gian kết xuất lạnh (Cold Render) xuống mức tối thiểu (tăng tốc độ xử lý khung hình cairo + PyAV encoder).
+2. Tối ưu hóa thời gian kết xuất lặp (Iterative Re-render): Tái sử dụng phân đoạn hoạt ảnh (partial movie segments) đã biên dịch để các nhịp hoạt ảnh không thay đổi đạt **0.0 giây** tức thì.
+3. Loại bỏ triệt để các tác vụ chờ vô ích (như network call kiểm tra PyPI lúc kết thúc render).
+4. Tối ưu hóa xử lý bộ nhớ mảng NumPy -> PyAV VideoFrame khi phát các lệnh dừng/chờ (`self.wait`, frozen frames).
 
 ---
 
-## 2. Bản Vẽ Thi Công Chi Tiết (4 Hạng Mục)
+## 2. Các Điểm Nghẽn Đã Xác Định & Giải Pháp Kiến Trúc
 
-### Hạng mục A: Khởi động tức thì (< 0.15s) & Bất đồng bộ hóa Job Render (`server.py`)
-- Thay thế `subprocess.run(["manim", "--version"])` lúc khởi động bằng `importlib.metadata.version("manim")` (thời gian chạy < 1ms).
-- Hỗ trợ phương thức `do_HEAD` trên `ManimCompilerRequestHandler` để các trình kiểm tra trạng thái HTTP HEAD nhận mã `200 OK`.
-- Bổ sung hệ thống **Async Render Job API**:
-  - `POST /api/compile/start`: Kiểm tra AST ngay lập tức; nếu đã có trong cache thì trả kết quả `compiled` tức thì; nếu chưa có thì khởi chạy worker thread nền và trả về `{ "ok": true, "job_id": "...", "status": "running" }` trong < 50ms.
-  - `GET /api/compile/status/<job_id>`: Trả về trạng thái thời gian thực (`running`, `compiled`, `failed`), thời gian đã trôi qua (`elapsed_sec`), và kết quả đầy đủ khi hoàn tất.
-  - Giữ nguyên `POST /api/playground/render` để tương thích 100% với các bài kiểm thử đồng bộ.
+### 2.1. Điểm nghẽn 1: Lệnh gọi mạng HTTPS PyPI chặn sau mỗi lần render
+- **Phân tích profiling**: Trong `manim.cli.render.commands.render`, sau khi render xong, Manim tự động thực hiện một request HTTPS tới `https://pypi.org/pypi/manim/json` (với DNS lookup + SSL handshake) nếu `config.notify_outdated_version` là `True`. Điều này làm tốn từ 200ms đến 2,000ms vô ích sau mỗi lần render.
+- **Giải pháp**:
+  - Truyền cờ `--silent` trong toàn bộ `cli_args` của `QUALITY_PRESETS`.
+  - Thiết lập cứng `config.notify_outdated_version = False` trong `MANIM_RUNTIME_LAUNCHER`.
 
-### Hạng mục B: Nâng cấp Trình Phân Tích Ngữ Nghĩa AST (`compiler/analyzer.py`)
-- Nhúng bảng tĩnh `STATIC_MANIM_EXPORTS` (toàn bộ 583 ký hiệu chuẩn của Manim) thay vì `import manim` lúc nạp module, giúp `analyzer.py` khởi chạy trong 1ms.
-- Mở rộng `module_scope_names` tự động nhận diện:
-  - Mọi biến gán ở cấp module (kể cả trong `if`, `try/except`, `for`, `with`, walrus `:=`).
-  - Tất cả hàm từ `math` và `numpy` khi người dùng viết `from math import *` hoặc `from numpy import *`.
-- Mở rộng bộ kiểm tra `construct(self)`:
-  - Hỗ trợ toán tử walrus `ast.NamedExpr` (`:=`) và `ast.Match` (`match/case`).
-  - Thu thập thuộc tính cấp lớp (`class attributes`) và quét cả các phương thức trợ giúp (`def helper(self):`) trong lớp `Scene` để tránh báo nhầm `MC010` khi `construct` gọi `self.helper()`, hoặc khi dùng `self.apply_matrix`, `self.add_vector`, `self.begin_ambient_camera_rotation`.
-- Mở rộng bảng màu `CSS_COLOR_ALIASES` và bảng chuyển đổi `_LegacyManimGLTransformer`.
+### 2.2. Điểm nghẽn 2: Luồng render chính bị chặn bởi việc nén video tuần tự (`max_inflight_encoders: 1`)
+- **Phân tích profiling**: Mặc định Manim CE đặt `max_inflight_encoders = 1`, nghĩa là luồng render chính của cảnh dừng lại hoàn toàn ở cuối mỗi animation (`self.join()`) để chờ luồng PyAV nén xong file mp4 phân đoạn rồi mới tính toán animation tiếp theo.
+- **Giải pháp**:
+  - Cấu hình `--max-inflight-encoders 4` trong `QUALITY_PRESETS` và `MANIM_RUNTIME_LAUNCHER`.
+  - Luồng tính toán hoạt ảnh tiếp tục chạy ngay trên CPU trong khi các worker nén video chạy ngầm trên các nhân CPU khác.
 
-### Hạng mục C: Bộ Tăng Tốc Runtime Manim & Tự Phục Hồi LaTeX Động (`compiler/renderer.py`)
-- Thiết lập **Bộ đệm TeX/Text dùng chung (`ARTIFACTS_DIR / "_shared_tex_cache"`)**: Liên kết (`symlink`) thư mục `Tex` và `texts` trong mỗi phiên render về bộ đệm cố định để không bao giờ phải biên dịch lại chữ số `0-9` hay công thức LaTeX đã từng chạy.
-- Tích hợp **Unified Manim Runtime Accelerator (`MANIM_RUNTIME_LAUNCHER`)**:
-  1. Tự động nạp `TexTemplate` tiếng Việt (`\usepackage[T5]{fontenc}` + `\usepackage[utf8]{inputenc}`) nếu hệ thống có gói `T5` (`vntex`), bất kể người dùng truyền chuỗi tĩnh hay biến động vào `MathTex`/`Tex`.
-  2. **Runtime LaTeX Auto-Fallback ngay trong tiến trình**: Bọc `MathTex.__init__` và `Tex.__init__` để nếu một công thức LaTeX bất kỳ bị lỗi cú pháp (kể cả truyền qua biến động/f-string), tự động chuyển đổi công thức đó sang đối tượng `Text` toán học Unicode ngay lập tức mà không làm sập tiến trình render.
-  3. Cấu hình bộ mã hóa `libx264` ở chế độ `preset=ultrafast, crf=20` giúp tăng tốc xuất video 1080p gấp 2–3 lần.
-  4. Tăng tốc `DecimalNumber` (bỏ qua rebuild khi giá trị làm tròn không đổi, xóa `id_to_vgroup_dict` dư thừa), tối ưu `VMobject.set_points_smoothly` / `set_points_as_corners` / `Polygon` khi số điểm quá dày (>140 điểm), và cài đặt `Text.set_text` có bộ đệm giúp cập nhật chữ động trong updater mượt mà.
+### 2.3. Điểm nghẽn 3: Bộ giải mã libx264 chưa tận dụng tối đa đa nhân và preset siêu tốc
+- **Phân tích profiling**: Mặc định libx264 không được chỉ định tham số điều chỉnh đa luồng và bỏ qua tối ưu giải mã nhanh.
+- **Giải pháp**: Bổ sung các tham số nén tối ưu:
+  - `--encoder-option preset=ultrafast`
+  - `--encoder-option tune=fastdecode`
+  - `--encoder-option threads=0` (tự động sử dụng toàn bộ nhân CPU có sẵn)
+  - `--encoder-option crf=20` (giữ chất lượng hình ảnh sắc nét ở 1080p nhưng nén 1-pass siêu tốc)
 
-### Hạng mục D: Nâng cấp Frontend Chống Ngắt Kết Nối & Cấu Hình Cloud (`web/app.js`, `web/index.html`, `fly.toml`, `Dockerfile`)
-- Trong `web/app.js` và `web/index.html`:
-  - Đặt mặc định chế độ `1080p · 30fps` (`quality="low"`, vẫn giữ độ phân giải chuẩn `1920x1080` Full HD) để tốc độ kết xuất trên Cloud nhanh gấp đôi.
-  - Chuyển `runFullCompileAndRender()` sang cơ chế bất đồng bộ (`/api/compile/start` + polling `/api/compile/status/<job_id>` mỗi 1.2 giây), hiển thị bộ đếm giây trực tiếp trên màn hình chờ, và tự động gửi lại yêu cầu (auto-retry) nếu máy chủ Cloud vừa khởi động lại.
-- Trong `fly.toml` & `Dockerfile`:
-  - Nâng cấp cấu hình máy ảo lên `cpus = 2` (`shared-cpu-2x`), `memory = '2048mb'`.
-  - Pre-render sẵn mẫu mặc định `ShapeTransformation` và làm nóng bộ đệm chữ số TeX ngay trong quá trình `docker build` để khi mở trang web luôn đạt **Cache HIT 0ms**.
+### 2.4. Điểm nghẽn 4: Cấp phát bộ nhớ lặp lại trong `VideoSegmentEncoder.write_frame` khi chạy `self.wait(...)`
+- **Phân tích profiling**: Khi chạy `self.wait(2.0)` ở 30fps (60 frame), Manim gọi `av.VideoFrame.from_ndarray(pixels)` 60 lần trên cùng một mảng NumPy 8.3 MB, tốn gần 500 MB RAM và ~67ms chỉ cho việc sao chép khung hình tĩnh.
+- **Giải pháp**:
+  - Trong `MANIM_RUNTIME_LAUNCHER`, vá `VideoSegmentEncoder.write_frame`: Nếu `repeat > 1`, tạo `base_frame = av.VideoFrame.from_ndarray(pixels)` một lần duy nhất, sau đó cập nhật `base_frame.pts` trong vòng lặp. Tốc độ nén frame lặp tăng từ 67ms xuống 2ms (nhanh gấp 33 lần).
+
+### 2.5. Điểm nghẽn 5: Mất sạch bộ đệm Partial Movie Files do mỗi render chạy trong `TemporaryDirectory`
+- **Phân tích profiling**: Manim CE có sẵn tính năng lưu cache các phân đoạn video mp4 (`partial_movie_files`) theo mã băm trạng thái animation. Nhưng vì Studio tạo thư mục tạm mới mỗi lần render, cache này bị xóa sạch. Khi người dùng chỉnh sửa hoạt ảnh hoặc re-render, toàn bộ 10-20 animation đều phải vẽ lại từ đầu.
+- **Giải pháp**:
+  - Tạo thư mục dùng chung `SHARED_VIDEOS_CACHE_DIR = ARTIFACTS_DIR / "_shared_videos_cache"`.
+  - Trong `compile_and_render`, tạo symlink từ `media_dir / "videos" / "scene_unit"` sang `SHARED_VIDEOS_CACHE_DIR / "scene_unit"`.
+  - Khi người dùng sửa một đoạn nhỏ trong kịch bản (ví dụ chỉ sửa nhịp cuối), toàn bộ các nhịp trước đó được Manim CE nhận diện là `is_already_cached(hash)` -> **bỏ qua việc vẽ cairo 100%**, chỉ render nhịp bị sửa đổi và ghép lại bằng PyAV trong <1 giây.
+
+### 2.6. Điểm nghẽn 6: Cải thiện trải nghiệm người dùng & Telemetry tốc độ render
+- **Giải pháp**:
+  - Bổ sung thông tin đo đạc FPS render thực tế và tỷ lệ thời gian thực (ví dụ: `Tốc độ: 42.5 FPS (1.42× Realtime)`) vào kết quả compile metrics.
+  - Cập nhật giao diện thanh trạng thái để người dùng thấy rõ hiệu suất tối ưu.
 
 ---
 
-## 3. Tiêu Chí Nghiệm Thu (Tester & Reviewer)
-1. Thời gian khởi động `server.py` < 0.2 giây.
-2. Toàn bộ bài kiểm thử hiện có + bộ kiểm thử mở rộng đa kịch bản (tối thiểu 30 test cases bao phủ: hàm bậc 4, chuỗi Fourier, 3D Scene, LinearTransformationScene, MovingCameraScene, VectorScene, legacy ManimGL, thiếu import, màu CSS, lỗi LaTeX tĩnh & động, helper methods, walrus operator, wildcard imports, async render job API, `WaterCycle60s` / `BottleRaceComparison`) đạt **100% PASS**.
-3. Không sử dụng bất kỳ CSS gradient nào trong `web/styles.css` và `web/index.html`.
-4. Triển khai thành công lên `https://manimlocal.fly.dev/vi/playground` và xác nhận hoạt động thực tế qua HTTP API.
+## 3. Kế Hoạch Triển Khai (Dành cho Agent 2: Coder)
+1. **`compiler/renderer.py`**:
+   - Thêm `SHARED_VIDEOS_CACHE_DIR = ARTIFACTS_DIR / "_shared_videos_cache"` và logic tạo symlink cho `videos/scene_unit`.
+   - Cập nhật `QUALITY_PRESETS`: Bổ sung `--max-inflight-encoders 4`, `--encoder-option preset=ultrafast`, `--encoder-option tune=fastdecode`, `--encoder-option threads=0`, `--silent`.
+   - Nâng cấp `MANIM_RUNTIME_LAUNCHER`:
+     - Tắt `config.notify_outdated_version = False`.
+     - Tối ưu `VideoSegmentEncoder.write_frame` tái sử dụng `base_frame` khi `repeat > 1`.
+     - Tự động truyền cấu hình nén đa luồng `threads=0` cho codec.
+   - Thêm tính toán `render_fps` và `realtime_factor` vào `CompilationResult` để hiển thị.
+2. **`web/app.js` & `web/index.html`**:
+   - Hiển thị telemetry tốc độ render (`FPS` & `tốc độ render`) trong thanh trạng thái.
+   - Giữ nguyên thiết kế tuân thủ 0 CSS gradient.
+3. **`tests/test_compiler.py`**:
+   - Thêm bài kiểm thử đo lường tính năng Partial Movie Caching, VideoFrame optimization, và không kết nối mạng ngoại vi.

@@ -31,29 +31,51 @@ SHARED_TEX_CACHE_DIR = ARTIFACTS_DIR / "_shared_tex_cache"
 (SHARED_TEX_CACHE_DIR / "Tex").mkdir(parents=True, exist_ok=True)
 (SHARED_TEX_CACHE_DIR / "texts").mkdir(parents=True, exist_ok=True)
 
+SHARED_VIDEOS_CACHE_DIR = ARTIFACTS_DIR / "_shared_videos_cache"
+(SHARED_VIDEOS_CACHE_DIR / "partial_movie_files").mkdir(parents=True, exist_ok=True)
+
 SAVED_ANIMATIONS_DIR = PROJECT_ROOT / "saved_animations"
 SAVED_ANIMATIONS_DIR.mkdir(parents=True, exist_ok=True)
 SAVED_INDEX_FILE = SAVED_ANIMATIONS_DIR / "index.json"
+
+# Fast encoder options shared across all 1080p presets:
+# - preset=ultrafast: fastest x264 subme/motion estimation
+# - tune=fastdecode: zero deblock/cabac latency for rapid frame delivery
+# - threads=0: auto-detect and utilize all available CPU cores
+# - max-inflight-encoders=4: overlap scene animation computation with background segment encoding
+COMMON_ENCODER_CLI_ARGS: list[str] = [
+    "--silent",
+    "--max-inflight-encoders",
+    "4",
+    "--encoder-option",
+    "preset=ultrafast",
+    "--encoder-option",
+    "tune=fastdecode",
+    "--encoder-option",
+    "threads=0",
+    "--encoder-option",
+    "crf=20",
+]
 
 # Every preset renders at Full HD 1080p (1920x1080) with zero watermarks and zero limits
 QUALITY_PRESETS: dict[str, dict[str, Any]] = {
     "low": {
         "flag": "-qh",
-        "cli_args": ["-r", "1920,1080", "--fps", "30"],
+        "cli_args": ["-r", "1920,1080", "--fps", "30", *COMMON_ENCODER_CLI_ARGS],
         "label": "1080p · 30 FPS (Nhanh)",
         "resolution": "1920x1080",
         "fps": 30,
     },
     "medium": {
         "flag": "-qh",
-        "cli_args": ["-r", "1920,1080", "--fps", "30"],
+        "cli_args": ["-r", "1920,1080", "--fps", "30", *COMMON_ENCODER_CLI_ARGS],
         "label": "1080p · 30 FPS",
         "resolution": "1920x1080",
         "fps": 30,
     },
     "high": {
         "flag": "-qh",
-        "cli_args": ["-qh", "-r", "1920,1080", "--fps", "60"],
+        "cli_args": ["-qh", "-r", "1920,1080", "--fps", "60", *COMMON_ENCODER_CLI_ARGS],
         "label": "1080p · 60 FPS (Siêu mượt)",
         "resolution": "1920x1080",
         "fps": 60,
@@ -92,6 +114,8 @@ MANIM_RUNTIME_LAUNCHER = (
     "        if codec_name == 'libx264':\n"
     "            opts = dict(getattr(stream, 'options', None) or {})\n"
     "            opts.setdefault('preset', 'ultrafast')\n"
+    "            opts.setdefault('tune', 'fastdecode')\n"
+    "            opts.setdefault('threads', '0')\n"
     "            opts.setdefault('crf', '20')\n"
     "            stream.options = opts\n"
     "        return stream\n"
@@ -103,6 +127,8 @@ MANIM_RUNTIME_LAUNCHER = (
     "import manim.utils.tex_file_writing as _tfw\n"
     "import manim.mobject.text.tex_mobject as _tm\n"
     "config['no_latex_cleanup'] = True\n"
+    "config['notify_outdated_version'] = False\n"
+    "config['max_inflight_encoders'] = 4\n"
     "_VN_TEX_TEMPLATE = TexTemplate()\n"
     "_VN_TEX_TEMPLATE.add_to_preamble(r'\\usepackage[T5]{fontenc}' '\\n' r'\\usepackage[utf8]{inputenc}')\n"
     "_orig_tex_to_svg_file = _tfw.tex_to_svg_file\n"
@@ -228,6 +254,34 @@ MANIM_RUNTIME_LAUNCHER = (
     "            pass\n"
     "        return self\n"
     "    Text.set_text = _working_text_set_text\n"
+    "except Exception:\n"
+    "    pass\n"
+    "try:\n"
+    "    from manim.scene.scene_file_writer import VideoSegmentEncoder\n"
+    "    from fractions import Fraction\n"
+    "    _orig_write_frame = VideoSegmentEncoder.write_frame\n"
+    "    def _fast_write_frame(self, pixels, *, repeat=1):\n"
+    "        self._validate_frame(pixels, repeat)\n"
+    "        time_base = Fraction(self.spec.frame_rate.denominator, self.spec.frame_rate.numerator)\n"
+    "        try:\n"
+    "            if repeat == 1:\n"
+    "                frame = av.VideoFrame.from_ndarray(pixels, format='rgba')\n"
+    "                frame.pts = self._next_pts\n"
+    "                frame.time_base = time_base\n"
+    "                self._next_pts += 1\n"
+    "                for packet in self._stream.encode(frame):\n"
+    "                    self._container.mux(packet)\n"
+    "            else:\n"
+    "                base_frame = av.VideoFrame.from_ndarray(pixels, format='rgba')\n"
+    "                base_frame.time_base = time_base\n"
+    "                for _ in range(repeat):\n"
+    "                    base_frame.pts = self._next_pts\n"
+    "                    self._next_pts += 1\n"
+    "                    for packet in self._stream.encode(base_frame):\n"
+    "                        self._container.mux(packet)\n"
+    "        except BaseException as error:\n"
+    "            raise self._operation_error('encode', error) from error\n"
+    "    VideoSegmentEncoder.write_frame = _fast_write_frame\n"
     "except Exception:\n"
     "    pass\n"
     "from manim.__main__ import main\n"
@@ -503,10 +557,17 @@ def compile_and_render(
         try:
             (SHARED_TEX_CACHE_DIR / "Tex").mkdir(parents=True, exist_ok=True)
             (SHARED_TEX_CACHE_DIR / "texts").mkdir(parents=True, exist_ok=True)
+            shared_partial_dir = SHARED_VIDEOS_CACHE_DIR / "partial_movie_files"
+            shared_partial_dir.mkdir(parents=True, exist_ok=True)
             if not (media_dir / "Tex").exists():
                 (media_dir / "Tex").symlink_to(SHARED_TEX_CACHE_DIR / "Tex", target_is_directory=True)
             if not (media_dir / "texts").exists():
                 (media_dir / "texts").symlink_to(SHARED_TEX_CACHE_DIR / "texts", target_is_directory=True)
+            for fps_dir in ("1080p30", "1080p60"):
+                partial_target = media_dir / "videos" / "scene_unit" / fps_dir / "partial_movie_files"
+                partial_target.parent.mkdir(parents=True, exist_ok=True)
+                if not partial_target.exists():
+                    partial_target.symlink_to(shared_partial_dir, target_is_directory=True)
         except Exception:
             pass
 
@@ -655,12 +716,13 @@ def compile_and_render(
             _record_job(result)
             return result
 
-        # Find the rendered MP4 file in media_dir/videos
-        mp4_candidates = [
+        # Find the rendered MP4 file in media_dir/videos (prioritize matching scene name)
+        all_mp4s = [
             p
             for p in media_dir.rglob("*.mp4")
             if "partial_movie_files" not in p.parts
         ]
+        mp4_candidates = [p for p in all_mp4s if p.stem == target_scene] or all_mp4s
         if not mp4_candidates:
             result.ok = False
             result.status = "failed"
@@ -701,13 +763,21 @@ def compile_and_render(
         size_kb = max(1, output_mp4.stat().st_size // 1024)
         p5_ms = (time.perf_counter() - p5_start) * 1000.0
 
+        render_sec = max(0.001, p4_ms / 1000.0)
+        est_sec = max(0.1, result.estimated_video_seconds or 1.0)
+        speed_factor = est_sec / render_sec
+        render_fps = (est_sec * preset["fps"]) / render_sec
+
         result.stages.append(
             CompilationStageMetric(
                 id="manim_render",
                 name=f"Phase 4 · Manim CE 1080p ({preset['label']})",
                 status="passed",
                 duration_ms=round(p4_ms, 2),
-                detail=f"Rendered `{target_scene}.mp4` ({preset['resolution']} @ {preset['fps']} FPS, {size_kb} KB).",
+                detail=(
+                    f"Rendered `{target_scene}.mp4` ({preset['resolution']} @ {preset['fps']} FPS, {size_kb} KB) "
+                    f"· Tốc độ: {render_fps:.1f} FPS ({speed_factor:.2f}× Realtime)."
+                ),
             )
         )
         result.stages.append(
