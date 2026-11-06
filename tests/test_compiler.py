@@ -967,6 +967,17 @@ class SpeedBenchmarkScene(Scene):
         # Must finish under 60 seconds (1 minute), usually finishes in 2-4 seconds
         self.assertLess(duration_sec, 60.0, f"Render took {duration_sec:.2f}s, exceeding 1 minute!")
 
+    def test_happy_path_brand_name_and_author_subtitle(self) -> None:
+        """Verify web/index.html and web/app.js reflect the brand name and author tagline."""
+        index_html = (PROJECT_ROOT / "web" / "index.html").read_text(encoding="utf-8")
+        self.assertIn("Ghét Manim Nhưng phải học", index_html)
+        self.assertIn('class="brand-name">Ghét Manim Nhưng phải học</span>', index_html)
+        self.assertIn("Author: Hoang Tran-hoangftran1808@gmail.com", index_html)
+
+        app_js = (PROJECT_ROOT / "web" / "app.js").read_text(encoding="utf-8")
+        self.assertIn('"playground.title": "Ghét Manim Nhưng phải học"', app_js)
+        self.assertIn('"playground.subtitle": "Author: Hoang Tran-hoangftran1808@gmail.com"', app_js)
+
 
 if __name__ == "__main__":
     unittest.main()

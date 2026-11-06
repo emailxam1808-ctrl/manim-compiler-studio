@@ -28,9 +28,8 @@
       "playground.preview": "Xem trước",
       "playground.noSceneDetected": "Không tìm thấy cảnh",
       "playground.badgePro": "Pro",
-      "playground.title": "Viết và chạy Manim online",
-      "playground.subtitle":
-        "Chỉnh sửa, biên dịch và chạy mã Manim online. Dùng playground Manim trên trình duyệt để thử scene, tinh chỉnh hoạt ảnh và render chuẩn 1080p mà không cần cài đặt cục bộ.",
+      "playground.title": "Ghét Manim Nhưng phải học",
+      "playground.subtitle": "Author: Hoang Tran-hoangftran1808@gmail.com",
       "playground.unlimitedRenders": "Render không giới hạn",
       "playground.renderFailed": "Kết xuất thất bại",
       "playground.renderQuality": "Chất lượng",
@@ -78,9 +77,8 @@
       "playground.preview": "Preview",
       "playground.noSceneDetected": "No scene detected",
       "playground.badgePro": "Pro",
-      "playground.title": "Write and Run Manim Online",
-      "playground.subtitle":
-        "Edit, compile, and run Manim code online. Use the browser Manim playground to test scenes, refine animations, and render in crisp 1080p with zero limits.",
+      "playground.title": "Ghét Manim Nhưng phải học",
+      "playground.subtitle": "Author: Hoang Tran-hoangftran1808@gmail.com",
       "playground.unlimitedRenders": "Unlimited 1080p renders",
       "playground.renderFailed": "Render failed",
       "playground.renderQuality": "Quality",
