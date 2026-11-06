@@ -18,7 +18,7 @@ from compiler import (
     list_saved_animations,
 )
 from compiler.analyzer import _LatexFallbackTransformer, has_system_latex
-from compiler.renderer import ARTIFACTS_DIR, QUALITY_PRESETS
+from compiler.renderer import ARTIFACTS_DIR, QUALITY_PRESETS, needs_vietnamese_tex
 from server import PROJECT_ROOT, create_server
 
 
@@ -171,6 +171,77 @@ class EulerIdentityScene(Scene):
         artifact_mp4 = ARTIFACTS_DIR / str(res.job_id) / "QuarticFunctionAnalysis.mp4"
         self.assertTrue(artifact_mp4.is_file())
         self.assertGreater(artifact_mp4.stat().st_size, 5000)
+
+    def test_edge_case_css_color_alias_and_nested_scope_mc013(self) -> None:
+        """CYAN (not exported by Manim CE) is resolved via MC013; nested def/loop/lambda vars are not MC009."""
+        code = r"""from manim import *
+import numpy as np
+
+
+class WaterCycleMini(Scene):
+    def construct(self):
+        title = Text("Chu trình nước", font_size=30)
+        title.to_edge(UP, buff=0.35).set_color_by_gradient(CYAN, TEAL)
+        hud_h = DecimalNumber(0.0, num_decimal_places=1, unit=" cm", font_size=15, color=CYAN)
+        eq_fill = MathTex(r"\text{Pha nạp: } \frac{dh}{dt} = +\frac{Q_{\text{in}}}{A(h)}", font_size=20, color=CYAN).to_edge(DOWN)
+
+        def jet_points(x0, y0, v_jet):
+            pts = []
+            for tau in np.linspace(0, 0.4, 8):
+                px = x0 + v_jet * tau
+                py = y0 - 4.9 * (tau ** 2)
+                pts.append([px, py, 0])
+            return pts
+
+        def build_curve():
+            samples = []
+            for tv in np.linspace(0, 2, 10):
+                hv = compute_height(tv)
+                samples.append(axes.c2p(tv, hv))
+            c1 = VMobject(stroke_color=CYAN, stroke_width=3.0)
+            c1.set_points_as_corners(samples)
+            return c1
+
+        def compute_height(t):
+            return 0.5 * t
+
+        axes = Axes(x_range=[0, 2, 1], y_range=[0, 1.2, 0.5], x_length=5, y_length=3)
+        jet = VMobject(color=CYAN).set_points_as_corners(jet_points(-3, 1, 2.0))
+        sq = always_redraw(lambda: Dot(axes.c2p(1, compute_height(1)), color=CYAN))
+        self.add(title, hud_h, sq, eq_fill)
+        self.play(Create(axes), Create(jet), Create(build_curve()), run_time=0.8)
+        self.wait(0.2)
+"""
+        res = analyze_manim_source(code, quality="low")
+        codes = [d.code for d in res.diagnostics]
+        self.assertTrue(res.ok, f"Unexpected errors: {[d for d in res.diagnostics if d.severity == 'error']}")
+        self.assertNotIn("MC009", codes)
+        mc013 = [d for d in res.diagnostics if d.code == "MC013"]
+        self.assertEqual(len(mc013), 1)
+        self.assertEqual(mc013[0].line, 8)
+        # Line numbers preserved: same number of lines, alias bound on the import line
+        self.assertEqual(len(res.lowered_code.splitlines()), len(code.splitlines()))
+        self.assertIn('CYAN = ManimColor("#00FFFF")', res.lowered_code.splitlines()[0])
+        self.assertTrue(needs_vietnamese_tex(code))
+        self.assertFalse(needs_vietnamese_tex('from manim import *\nx = MathTex(r"x^2")\ny = Text("Xin chào")\n'))
+
+        rendered = compile_and_render(code, scene_name="WaterCycleMini", quality="low")
+        self.assertTrue(rendered.ok, f"Render failed: {rendered.compiler_stderr}")
+
+    def test_failure_mc009_still_catches_real_typos_in_nested_scopes(self) -> None:
+        code = """from manim import *
+
+class TypoScene(Scene):
+    def construct(self):
+        def helper(a):
+            return a + undefined_thing
+        self.play(Create(Circle()))
+"""
+        res = analyze_manim_source(code)
+        self.assertFalse(res.ok)
+        mc009 = [d for d in res.diagnostics if d.code == "MC009"]
+        self.assertEqual(len(mc009), 1)
+        self.assertIn("undefined_thing", mc009[0].message)
 
     def test_edge_case_deterministic_auto_fix(self) -> None:
         """auto_fix_manim_source repairs missing imports, legacy ManimGL, and invalid run_time."""

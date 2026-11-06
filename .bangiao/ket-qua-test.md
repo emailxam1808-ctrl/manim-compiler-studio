@@ -29,3 +29,9 @@
 16. `test_failure_mc009_undefined_identifier`: **PASSED**
 17. `test_http_server_endpoints`: **PASSED**
 18. `test_strict_no_gradient_css_design_rule`: **PASSED**
+
+---
+# BỔ SUNG (2026-11-06 10:25)
+- `20 / 20 PASSED` (`OK`, 2.93s).
+- `test_edge_case_css_color_alias_and_nested_scope_mc013`: PASSED — tái hiện `CYAN`, `set_color_by_gradient(CYAN, TEAL)`, `for tau in ...` trong hàm lồng, `for tv in ...` + gọi hàm định nghĩa sau, `MathTex(r"\text{Pha nạp: } ...")`; 0 MC009, 1 MC013, render thật MP4 1920x1080.
+- `test_failure_mc009_still_catches_real_typos_in_nested_scopes`: PASSED — lỗi gõ sai thật trong hàm lồng vẫn bị bắt.

@@ -393,6 +393,46 @@ KNOWN_MANIM_GLOBALS: set[str] = (
     | set(dir(builtins))
 )
 
+# Exact public namespace exported by the installed Manim Community package (`from manim import *`).
+try:  # pragma: no cover - depends on runtime environment
+    import manim as _manim_pkg
+
+    MANIM_EXPORTED_NAMES: set[str] = {n for n in dir(_manim_pkg) if not n.startswith("_")}
+except Exception:  # pragma: no cover
+    MANIM_EXPORTED_NAMES = set()
+
+KNOWN_MANIM_GLOBALS = KNOWN_MANIM_GLOBALS | MANIM_EXPORTED_NAMES | {"__name__", "__file__"}
+
+# CSS / web color names that Manim Community does NOT export, mapped to their exact CSS hex values.
+CSS_COLOR_ALIASES: dict[str, str] = {
+    "CYAN": "#00FFFF",
+    "AQUA": "#00FFFF",
+    "MAGENTA": "#FF00FF",
+    "FUCHSIA": "#FF00FF",
+    "LIME": "#00FF00",
+    "NAVY": "#000080",
+    "VIOLET": "#EE82EE",
+    "INDIGO": "#4B0082",
+    "BROWN": "#A52A2A",
+    "OLIVE": "#808000",
+    "SILVER": "#C0C0C0",
+    "CRIMSON": "#DC143C",
+    "CORAL": "#FF7F50",
+    "SALMON": "#FA8072",
+    "KHAKI": "#F0E68C",
+    "LAVENDER": "#E6E6FA",
+    "BEIGE": "#F5F5DC",
+    "TURQUOISE": "#40E0D0",
+    "SKY_BLUE": "#87CEEB",
+    "LIGHT_BLUE": "#ADD8E6",
+    "LIGHT_GREEN": "#90EE90",
+    "DARK_GREEN": "#006400",
+    "DARK_RED": "#8B0000",
+    "LIGHT_YELLOW": "#FFFFE0",
+    "DARK_ORANGE": "#FF8C00",
+}
+CSS_COLOR_ALIASES = {k: v for k, v in CSS_COLOR_ALIASES.items() if k not in MANIM_EXPORTED_NAMES}
+
 SUPERSCRIPT_MAP = str.maketrans("0123456789+-=()ni", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿⁱ")
 SUBSCRIPT_MAP = str.maketrans("0123456789+-=()inajkxy", "₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ᵢₙₐⱼₖₓᵧ")
 
@@ -607,6 +647,94 @@ def _collect_assigned_names(target: ast.AST) -> set[str]:
     return names
 
 
+def _function_bound_names(fn: ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda) -> set[str]:
+    """Return every name bound in a function's local scope (Python scoping semantics).
+
+    Includes all parameter kinds and any name bound in the body via assignment, augmented
+    assignment, ``for``/``with`` targets, walrus, comprehension targets, ``except ... as``,
+    imports, ``global``/``nonlocal`` and nested ``def``/``class`` names. Nested function and
+    lambda bodies are not descended into (they own their scope).
+    """
+    names: set[str] = set()
+    args = fn.args
+    for a in [*args.posonlyargs, *args.args, *args.kwonlyargs]:
+        names.add(a.arg)
+    if args.vararg:
+        names.add(args.vararg.arg)
+    if args.kwarg:
+        names.add(args.kwarg.arg)
+    if isinstance(fn, ast.Lambda):
+        return names
+    stack: list[ast.AST] = list(fn.body)
+    while stack:
+        node = stack.pop()
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            names.add(node.name)
+            continue
+        if isinstance(node, ast.Lambda):
+            continue
+        if isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
+            names.add(node.id)
+        elif isinstance(node, ast.ExceptHandler) and node.name:
+            names.add(node.name)
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            for alias in node.names:
+                names.add((alias.asname or alias.name).split(".")[0])
+        elif isinstance(node, (ast.Global, ast.Nonlocal)):
+            names.update(node.names)
+        stack.extend(ast.iter_child_nodes(node))
+    return names
+
+
+def _inject_css_color_aliases(code: str, tree: ast.Module) -> tuple[str, list[tuple[int, int, str, str]]]:
+    """Bind used-but-undefined CSS color names on the manim import line (preserves line numbers)."""
+    if not CSS_COLOR_ALIASES:
+        return code, []
+    user_bound: set[str] = set()
+    first_use: dict[str, tuple[int, int]] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name):
+            if isinstance(node.ctx, ast.Store):
+                user_bound.add(node.id)
+            elif node.id in CSS_COLOR_ALIASES:
+                pos = (node.lineno, node.col_offset + 1)
+                if node.id not in first_use or pos < first_use[node.id]:
+                    first_use[node.id] = pos
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            user_bound.add(node.name)
+        elif isinstance(node, ast.arg):
+            user_bound.add(node.arg)
+    needed = sorted(n for n in first_use if n not in user_bound)
+    if not needed:
+        return code, []
+
+    anchor: ast.stmt | None = None
+    star_import = False
+    for stmt in tree.body:
+        if isinstance(stmt, ast.ImportFrom) and (stmt.module or "").split(".")[0] == "manim":
+            anchor = stmt
+            star_import = star_import or any(a.name == "*" for a in stmt.names)
+        elif isinstance(stmt, ast.Import) and any(a.name.split(".")[0] == "manim" for a in stmt.names):
+            anchor = anchor or stmt
+    if anchor is None or getattr(anchor, "end_lineno", None) is None:
+        return code, []
+
+    defs = "; ".join(
+        f'{n} = ManimColor("{CSS_COLOR_ALIASES[n]}")' if star_import else f'{n} = "{CSS_COLOR_ALIASES[n]}"'
+        for n in needed
+    )
+    src_lines = code.splitlines(keepends=True)
+    idx = anchor.end_lineno - 1
+    line = src_lines[idx]
+    nl = "\n" if line.endswith("\n") else ""
+    body = line[:-1] if nl else line
+    # end_col_offset is a UTF-8 byte offset; convert to character offset
+    end_col = len(body.encode("utf-8")[: anchor.end_col_offset].decode("utf-8", errors="ignore"))
+    src_lines[idx] = f"{body[:end_col]}; {defs}{body[end_col:]}{nl}"
+    report = [(first_use[n][0], first_use[n][1], n, CSS_COLOR_ALIASES[n]) for n in needed]
+    return "".join(src_lines), report
+
+
 def _extract_numeric_value(node: ast.AST) -> float | None:
     if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)) and not isinstance(node.value, bool):
         return float(node.value)
@@ -782,7 +910,7 @@ def analyze_manim_source(
     # -------------------------------------------------------------------------
     p2_start = time.perf_counter()
     has_manim_import = False
-    module_scope_names: set[str] = set(KNOWN_MANIM_GLOBALS)
+    module_scope_names: set[str] = set(KNOWN_MANIM_GLOBALS) | set(CSS_COLOR_ALIASES)
     scene_classes: list[ast.ClassDef] = []
 
     # 2.1 Top-level & recursive Sandbox + Import inspection
@@ -1052,10 +1180,31 @@ def analyze_manim_source(
 
             current_time = 0.0
             beat_index = 0
+            # Closures (nested def / lambda) resolve enclosing names at call time, so they may
+            # reference any name bound anywhere in construct(), even if assigned later.
+            construct_all_bound: set[str] = _function_bound_names(construct_node)
 
             def _scan_expr_for_unresolved(expr: ast.AST, allowed_scope: set[str]) -> None:
+                if isinstance(expr, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    for deco in expr.decorator_list:
+                        _scan_expr_for_unresolved(deco, allowed_scope)
+                    for default in [*expr.args.defaults, *[d for d in expr.args.kw_defaults if d is not None]]:
+                        _scan_expr_for_unresolved(default, allowed_scope)
+                    fn_scope = set(allowed_scope) | construct_all_bound | {expr.name} | _function_bound_names(expr)
+                    for sub in expr.body:
+                        _scan_expr_for_unresolved(sub, fn_scope)
+                    return
+                if isinstance(expr, ast.ClassDef):
+                    for base in [*expr.bases, *expr.decorator_list]:
+                        _scan_expr_for_unresolved(base, allowed_scope)
+                    cls_scope = set(allowed_scope) | {expr.name}
+                    for sub in expr.body:
+                        _scan_expr_for_unresolved(sub, cls_scope)
+                    return
                 if isinstance(expr, ast.Lambda):
-                    lam_scope = set(allowed_scope) | {a.arg for a in expr.args.args}
+                    for default in [*expr.args.defaults, *[d for d in expr.args.kw_defaults if d is not None]]:
+                        _scan_expr_for_unresolved(default, allowed_scope)
+                    lam_scope = set(allowed_scope) | construct_all_bound | _function_bound_names(expr)
                     _scan_expr_for_unresolved(expr.body, lam_scope)
                     return
                 if isinstance(expr, (ast.ListComp, ast.SetComp, ast.GeneratorExp)):
@@ -1164,16 +1313,24 @@ def analyze_manim_source(
                                 for var_name in _collect_assigned_names(item.optional_vars):
                                     local_scope.add(var_name)
                         _walk_statements(st.body)
-                    elif isinstance(st, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    elif isinstance(st, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                         local_scope.add(st.name)
-                        fn_scope = set(local_scope) | {a.arg for a in st.args.args}
-                        for sub in st.body:
-                            for child in ast.walk(sub):
-                                if isinstance(child, ast.Assign):
-                                    for tgt in child.targets:
-                                        fn_scope.update(_collect_assigned_names(tgt))
-                        for sub in st.body:
-                            _scan_expr_for_unresolved(sub, fn_scope)
+                        _scan_expr_for_unresolved(st, local_scope)
+                    elif isinstance(st, ast.Try) or type(st).__name__ == "TryStar":
+                        _walk_statements(st.body)
+                        for handler in st.handlers:
+                            if handler.type is not None:
+                                _scan_expr_for_unresolved(handler.type, local_scope)
+                            if handler.name:
+                                local_scope.add(handler.name)
+                            _walk_statements(handler.body)
+                        _walk_statements(st.orelse)
+                        _walk_statements(st.finalbody)
+                    elif isinstance(st, (ast.Import, ast.ImportFrom)):
+                        for alias in st.names:
+                            local_scope.add((alias.asname or alias.name).split(".")[0])
+                    elif isinstance(st, (ast.Global, ast.Nonlocal)):
+                        local_scope.update(st.names)
                     elif isinstance(st, ast.Expr) and isinstance(st.value, ast.Call):
                         call = st.value
                         _scan_expr_for_unresolved(call, local_scope)
@@ -1375,9 +1532,24 @@ def analyze_manim_source(
     p3_start = time.perf_counter()
     lowered_code = code
     if not has_errors:
+        lowered_code, color_reports = _inject_css_color_aliases(code, tree)
+        for ln, col, color_name, hex_value in color_reports:
+            diagnostics.append(
+                _make_diagnostic(
+                    "MC013",
+                    f"`{color_name}` is not exported by Manim Community; bound to exact CSS color `ManimColor(\"{hex_value}\")`.",
+                    lines=lines,
+                    line=ln,
+                    column=col,
+                    end_line=ln,
+                    end_column=col + len(color_name),
+                    suggestion=f"Use a native Manim color (e.g. `TEAL`, `BLUE`, `PURE_CYAN`) or define `{color_name} = \"{hex_value}\"` explicitly.",
+                    fixable=True,
+                )
+            )
         if not has_system_latex():
             transformer = _LatexFallbackTransformer()
-            lowered_tree = transformer.visit(ast.parse(code))
+            lowered_tree = transformer.visit(ast.parse(lowered_code))
             ast.fix_missing_locations(lowered_tree)
             if transformer.lowered_nodes:
                 lowered_code = ast.unparse(lowered_tree)

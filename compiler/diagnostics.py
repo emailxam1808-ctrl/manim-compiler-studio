@@ -79,6 +79,12 @@ COMPILER_RULES: dict[str, dict[str, str]] = {
         "title": "Manim Runtime Execution Error",
         "rule": "Code must execute without runtime exceptions inside the Manim Community rendering engine.",
     },
+    "MC013": {
+        "severity": "warning",
+        "phase": "ir_lowering",
+        "title": "Non-Manim Color Constant Resolved",
+        "rule": "Color names such as `CYAN`, `MAGENTA`, `LIME` are CSS/web colors that Manim Community does not export; the compiler binds them to their exact CSS hex values on the import line (line numbers preserved).",
+    },
 }
 
 

@@ -17,3 +17,9 @@
 
 ## 3. Phán Quyết Nghiệm Thu
 PHAN QUYET: CHOT
+
+---
+# BỔ SUNG (2026-11-06 10:25)
+- Rà soát diff analyzer/renderer/diagnostics + `qwen_coder_review` (chỉ ra các cảnh báo giả do đoạn trích rút gọn; không có lỗi thực).
+- Ngữ nghĩa phạm vi khớp Python; màu CSS gán đúng hex, không lệch số dòng traceback; tiếng Việt trong LaTeX render đúng (đã kiểm tra khung hình).
+PHAN QUYET: CHOT

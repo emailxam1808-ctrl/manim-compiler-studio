@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import hashlib
 import json
 import os
@@ -54,6 +55,51 @@ QUALITY_PRESETS: dict[str, dict[str, Any]] = {
 }
 
 COMPILE_JOBS_HISTORY: list[dict[str, Any]] = []
+
+# Manim classes that compile their string arguments through LaTeX (TexTemplate).
+TEX_BACKED_CLASSES: set[str] = {
+    "Tex",
+    "MathTex",
+    "SingleStringMathTex",
+    "Title",
+    "BulletedList",
+    "BraceLabel",
+    "BraceText",
+    "MathTable",
+}
+
+# Launches the real Manim CLI after installing a Vietnamese-capable TexTemplate
+# (T5 font encoding from vntex + UTF-8 input). User code can still extend it via
+# `config.tex_template.add_to_preamble(...)`.
+VIETNAMESE_TEX_LAUNCHER = (
+    "import sys\n"
+    "from manim import config, TexTemplate\n"
+    "_tpl = TexTemplate()\n"
+    "_tpl.add_to_preamble(r'\\usepackage[T5]{fontenc}' '\\n' r'\\usepackage[utf8]{inputenc}')\n"
+    "config.tex_template = _tpl\n"
+    "from manim.__main__ import main\n"
+    "sys.argv = ['manim', *sys.argv[1:]]\n"
+    "main()\n"
+)
+
+
+def needs_vietnamese_tex(code: str) -> bool:
+    """True if any LaTeX-backed Mobject receives a string literal containing non-ASCII characters."""
+    try:
+        tree = ast.parse(code)
+    except SyntaxError:
+        return False
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        fn = node.func
+        name = fn.id if isinstance(fn, ast.Name) else (fn.attr if isinstance(fn, ast.Attribute) else "")
+        if name not in TEX_BACKED_CLASSES:
+            continue
+        for sub in ast.walk(node):
+            if isinstance(sub, ast.Constant) and isinstance(sub.value, str) and not sub.value.isascii():
+                return True
+    return False
 
 
 def resolve_manim_executable() -> str:
@@ -272,6 +318,11 @@ def compile_and_render(
             str(script_path),
             target_scene,
         ]
+
+        # Vietnamese text inside Tex/MathTex requires a T5/UTF-8 TexTemplate (vntex).
+        manim_python = Path(manim_bin).with_name("python")
+        if needs_vietnamese_tex(effective_code) and manim_python.is_file():
+            cmd = [str(manim_python), "-c", VIETNAMESE_TEX_LAUNCHER, *cmd[1:]]
 
         try:
             proc = subprocess.run(
