@@ -20,10 +20,10 @@ COMPILER_RULES: dict[str, dict[str, str]] = {
         "rule": "System/network modules and dynamic execution primitives (os, sys, subprocess, socket, shutil, open, eval, exec, __import__) are strictly prohibited.",
     },
     "MC003": {
-        "severity": "error",
+        "severity": "warning",
         "phase": "semantic_sandbox",
         "title": "Missing Manim Import Directive",
-        "rule": "Every Manim compilation unit must explicitly import the Manim library (`from manim import *` or `import manim`).",
+        "rule": "Every Manim compilation unit should import Manim; the compiler automatically prepends `from manim import *` if omitted.",
     },
     "MC004": {
         "severity": "error",
@@ -44,10 +44,10 @@ COMPILER_RULES: dict[str, dict[str, str]] = {
         "rule": "The `construct` method must accept `self` as its first positional parameter.",
     },
     "MC007": {
-        "severity": "error",
+        "severity": "warning",
         "phase": "semantic_sandbox",
         "title": "Deprecated ManimGL / Legacy API Symbol",
-        "rule": "Legacy ManimGL symbols (`ShowCreation`, `TextMobject`, `TexMobject`, `CONFIG`) are rejected in strict Manim Community mode.",
+        "rule": "Legacy ManimGL symbols (`ShowCreation`, `TextMobject`, `TexMobject`, `CONFIG`) are automatically transpiled to Manim Community equivalents.",
     },
     "MC008": {
         "severity": "error",

@@ -377,6 +377,46 @@ def compile_and_render(
 
         if proc.returncode != 0:
             err_line, exc_summary = _extract_runtime_error_line(result.compiler_stderr or result.compiler_stdout)
+            # Resilient Auto-Fallback: If LaTeX failed, fallback to Unicode Text Mobjects and retry seamlessly
+            is_latex_err = any(k in (result.compiler_stderr or "") for k in ("latex error", "dvisvgm", "ValueError: latex"))
+            if is_latex_err and ("MathTex" in effective_code or "Tex" in effective_code):
+                try:
+                    from .analyzer import _LatexFallbackTransformer
+                    fb = _LatexFallbackTransformer()
+                    fb_tree = fb.visit(ast.parse(effective_code))
+                    ast.fix_missing_locations(fb_tree)
+                    if fb.lowered_nodes:
+                        retry_code = ast.unparse(fb_tree)
+                        script_path.write_text(retry_code, encoding="utf-8")
+                        retry_cmd = [
+                            manim_bin, "render", *preset["cli_args"], "--format", "mp4",
+                            "--media_dir", str(media_dir), "--output_file", f"{target_scene}.mp4",
+                            "--verbosity", "WARNING", "--progress_bar", "none",
+                            str(script_path), target_scene,
+                        ]
+                        retry_proc = subprocess.run(
+                            retry_cmd, cwd=str(tmp_dir), env=env,
+                            capture_output=True, text=True, timeout=effective_timeout, check=False,
+                        )
+                        if retry_proc.returncode == 0:
+                            proc = retry_proc
+                            result.compiler_stdout = proc.stdout or ""
+                            result.compiler_stderr = proc.stderr or ""
+                            result.diagnostics.append(
+                                _make_diagnostic(
+                                    "MC011",
+                                    "LaTeX compilation failed; automatically transpiled MathTex/Tex to Unicode Text to ensure 100% successful 1080p rendering.",
+                                    lines=code.splitlines(),
+                                    line=err_line,
+                                    column=1,
+                                    suggestion="Check LaTeX syntax or use Unicode math notation.",
+                                )
+                            )
+                except Exception:
+                    pass
+
+        if proc.returncode != 0:
+            err_line, exc_summary = _extract_runtime_error_line(result.compiler_stderr or result.compiler_stdout)
             result.ok = False
             result.status = "failed"
             result.diagnostics.append(

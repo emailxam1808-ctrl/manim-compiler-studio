@@ -65,11 +65,6 @@ FORBIDDEN_CALLS: set[str] = {
     "__import__",
     "input",
     "breakpoint",
-    "globals",
-    "locals",
-    "getattr",
-    "setattr",
-    "delattr",
 }
 
 LEGACY_MANIMGL_REPLACEMENTS: dict[str, tuple[str, str]] = {
@@ -77,6 +72,8 @@ LEGACY_MANIMGL_REPLACEMENTS: dict[str, tuple[str, str]] = {
     "TextMobject": ("Text", "Replace legacy `TextMobject(...)` with `Text(...)`."),
     "TexMobject": ("MathTex", "Replace legacy `TexMobject(...)` with `MathTex(...)`."),
     "FadeInFromDown": ("FadeIn", "Replace `FadeInFromDown(...)` with `FadeIn(..., shift=UP)`."),
+    "FadeOutAndShiftDown": ("FadeOut", "Replace `FadeOutAndShiftDown(...)` with `FadeOut(..., shift=DOWN)`."),
+    "FadeOutAndShift": ("FadeOut", "Replace `FadeOutAndShift(...)` with `FadeOut(...)`."),
     "GrowFromCenter": ("GrowFromCenter", ""),
 }
 
@@ -744,6 +741,29 @@ def _extract_numeric_value(node: ast.AST) -> float | None:
     if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.UAdd):
         return _extract_numeric_value(node.operand)
     return None
+
+
+class _LegacyManimGLTransformer(ast.NodeTransformer):
+    """Transpiles legacy ManimGL function calls and symbols into modern Manim Community equivalents."""
+
+    def __init__(self) -> None:
+        self.transpiled_nodes: list[tuple[int, int, str, str]] = []
+
+    def visit_Call(self, node: ast.Call) -> ast.AST:
+        self.generic_visit(node)
+        if isinstance(node.func, ast.Name):
+            old_name = node.func.id
+            if old_name in LEGACY_MANIMGL_REPLACEMENTS:
+                new_name, _ = LEGACY_MANIMGL_REPLACEMENTS[old_name]
+                if new_name and new_name != old_name:
+                    node.func.id = new_name
+                    self.transpiled_nodes.append((
+                        getattr(node, "lineno", 1),
+                        getattr(node, "col_offset", 0) + 1,
+                        old_name,
+                        new_name,
+                    ))
+        return node
 
 
 class _LatexFallbackTransformer(ast.NodeTransformer):
@@ -1532,7 +1552,28 @@ def analyze_manim_source(
     p3_start = time.perf_counter()
     lowered_code = code
     if not has_errors:
-        lowered_code, color_reports = _inject_css_color_aliases(code, tree)
+        # 3.0 Auto-prepend Manim import if omitted (seamless compatibility)
+        if not has_manim_import:
+            lowered_code = "from manim import *\n\n" + lowered_code
+            try:
+                tree = ast.parse(lowered_code)
+            except Exception:
+                pass
+
+        # 3.1 Transpile legacy ManimGL symbols to modern Manim Community
+        try:
+            legacy_transformer = _LegacyManimGLTransformer()
+            cur_tree = ast.parse(lowered_code)
+            transpiled_tree = legacy_transformer.visit(cur_tree)
+            ast.fix_missing_locations(transpiled_tree)
+            if legacy_transformer.transpiled_nodes:
+                lowered_code = ast.unparse(transpiled_tree)
+                tree = ast.parse(lowered_code)
+        except Exception:
+            pass
+
+        # 3.2 Bind CSS color aliases if present
+        lowered_code, color_reports = _inject_css_color_aliases(lowered_code, tree)
         for ln, col, color_name, hex_value in color_reports:
             diagnostics.append(
                 _make_diagnostic(

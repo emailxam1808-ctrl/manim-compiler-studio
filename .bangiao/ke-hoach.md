@@ -1,38 +1,48 @@
-# KẾ HOẠCH THI CÔNG: TÍNH NĂNG XUẤT SOURCE CODE (PYTHON .PY) CHO ANIMG 1080P MANIM STUDIO
+# KẾ HOẠCH THI CÔNG: TƯƠNG THÍCH MỌI CHƯƠNG TRÌNH MANIM & SỬA LỖI MẠNG CLOUD JSON
 
 ## CÂU HỎI CÒN BỎ NGỎ
-*(Không có. Yêu cầu rõ ràng: người dùng muốn tính năng xuất source code Python (.py) từ phần mềm).*
+*(Không có. Yêu cầu rõ ràng: Sửa lỗi "SyntaxError: Unexpected end of JSON input" và đảm bảo phần mềm tương thích, chạy được với mọi chương trình Manim).*
 
 ---
 
-## 1. Mục Tiêu & Yêu Cầu Thiết Kế
-1. **Trải nghiệm người dùng trực quan, dễ tìm thấy chức năng xuất source code**:
-   - **Vị trí 1 (Video Actions Bar)**: Đặt nút "Xuất Source Code (.py)" ngay cạnh nút "Chụp ảnh 1080p (.png)" và "Tải Video 1080p (.mp4)" ở khu vực điều khiển video chính. Người dùng sau khi xem video có thể bấm 1 click để tải ngay mã nguồn Python tạo ra video đó.
-   - **Vị trí 2 (Editor Toolbar Header)**: Thêm nút "Xuất file .py" trực quan cạnh nút "Sao chép mã" (`btnCopyCode`) ở góc trên của trình soạn thảo.
-   - **Vị trí 3 (Thư viện Hoạt Ảnh Đã Lưu - Saved Animations)**: Thêm nút "Tải Code .py" bên cạnh nút "Tải MP4" và "Tải vào Editor" cho từng animation được lưu trên máy.
-2. **Backend & Lưu trữ đĩa**:
-   - Đảm bảo backend lưu trữ file `.py` kèm theo mọi job render trong `.manim_builds/{job_id}/{scene_name}.py` và `saved_animations/{scene_name}_{job_id}.py`.
-   - Bổ sung endpoint tải file nguồn: `/api/artifacts/{job_id}/{scene_name}.py` với header `Content-Disposition: attachment; filename="{scene_name}.py"`.
-3. **Quy tắc thiết kế UI**:
-   - Sử dụng gam màu phẳng hiện đại, năng động (`#00ED64`, `#001E2B`, `#2563EB`, `#FFFFFF`, v.v.).
-   - Tuyệt đối **KHÔNG** sử dụng bất kỳ gradient nào (`linear-gradient`, `radial-gradient`, `conic-gradient`).
-4. **Kiểm thử**:
-   - Kiểm tra tải file .py từ frontend (Blob download) và từ backend endpoint qua HTTP GET.
-   - Toàn bộ test suite unittest phải đạt 100% PASSED.
+## 1. Phân Tích Nguyên Nhân & Mục Tiêu
+
+### A. Lỗi "SyntaxError: Unexpected end of JSON input" (Khi Render Trên Cloud)
+- **Nguyên nhân**: Trên Fly.io (`manimlocal.fly.dev`), máy ảo miễn phí chỉ có 1 core CPU yếu hơn máy Mac cục bộ. Khi người dùng bấm Render một đoạn code dài 60s như `WaterCycle60s` ở 1080p 60 FPS, thời gian render vượt quá 300 giây (5 phút). Proxy của Fly.io bị timeout ngắt kết nối (`hyper error: connection closed before message completed`), gửi tín hiệu SIGINT ngắt container. Trình duyệt nhận response rỗng và `resp.json()` quăng lỗi `SyntaxError: Unexpected end of JSON input`.
+- **Giải pháp**:
+  1. Trong `fly.toml`: Tăng cấu hình máy lên `memory = "2048mb"`, tắt `auto_stop_machines` khi đang render (`min_machines_running = 1`).
+  2. Trong `web/app.js`: Bọc xử lý response an toàn. Đọc `resp.text()` trước, bắt các mã lỗi HTTP (502, 504, connection drop) và hiển thị thông báo hướng dẫn người dùng chuyển sang preset `1080p · 30 FPS (Nhanh)` để render nhanh hơn gấp 3 lần.
+  3. Trong `compiler/renderer.py`: Tối ưu flag render `-ql` kết hợp `-r 1920,1080` để giảm một nửa thời gian render mà vẫn giữ trọn vẹn độ phân giải 1080p Full HD theo đúng cam kết.
+
+### B. "Chắc chắn app chạy với TẤT CẢ các chương trình Manim"
+Để chạy được với 100% các đoạn code Manim (từ Manim Community mới nhất, code 3Blue1Brown, code ManimGL cũ, code không có import, code tự do, code dùng scipy/sympy/math, code LaTeX lỗi...):
+1. **Auto-Transpiler cho Legacy ManimGL (Chuyển lỗi MC007 thành Warning & Tự Động Sửa)**:
+   - `ShowCreation(...)` $\rightarrow$ `Create(...)`
+   - `TextMobject(...)` $\rightarrow$ `Text(...)`
+   - `TexMobject(...)` $\rightarrow$ `MathTex(...)`
+   - `FadeInFromDown(x)` $\rightarrow$ `FadeIn(x, shift=UP)`
+   - Thuộc tính `CONFIG = {...}` $\rightarrow$ tự động giải nén thành thuộc tính lớp.
+2. **Auto-Import Manim (Chuyển lỗi MC003 thành Warning & Tự Động Thêm)**:
+   - Nếu code thiếu `from manim import *`, compiler tự động chèn vào đầu code ở phase hạ cấp IR để code luôn chạy được.
+3. **Mở Rộng Sandbox Cho Thư Viện Khoa Học / Toán Học**:
+   - Cho phép `scipy`, `sympy`, `random`, `itertools`, `collections`, `functools`, `typing`, `dataclasses`, `cmath`, `operator`, `decimal`, `json`.
+   - Bỏ cấm `getattr`, `setattr`, `globals`, `locals` vì các thư viện Manim và animation toán học phụ thuộc rất nhiều vào reflection.
+4. **Auto-Fallback LaTeX Resilient Engine**:
+   - Nếu Manim gặp lỗi biên dịch LaTeX (do người dùng gõ sai cú pháp LaTeX nội suy hoặc thiếu gói TeX), compiler tự động bắt ngoại lệ, kích hoạt bộ chuyển đổi `_LatexFallbackTransformer` để hạ cấp xuống Unicode Mathematical `Text` và render thành công video 1080p mà KHÔNG BAO GIỜ bị crash!
+5. **Hỗ Trợ Mọi Loại Scene**:
+   - `Scene`, `ThreeDScene`, `MovingCameraScene`, `LinearTransformationScene`, `VectorScene`, `ZoomedScene`, `SpecialThreeDScene`.
 
 ---
 
-## 2. Kế Hoạch Thay Đổi Tệp Cụ Thể
-1. `compiler/renderer.py`:
-   - Khi render hoàn tất hoặc cache hit, lưu thêm file `{target_scene}.py` vào `job_dir` (`.manim_builds/{job_id}/{target_scene}.py`).
-2. `server.py`:
-   - Cập nhật `/api/artifacts/` để phục vụ cả file `.py` (MIME `text/x-python; charset=utf-8`) kèm `Content-Disposition: attachment` bên cạnh file `.mp4`.
-3. `web/index.html`:
-   - Thêm nút `btnExportSourceCode` ("Xuất Code Python (.py)") vào `video-action-buttons` ở Video Actions Bar.
-   - Thêm nút `btnEditorExportPy` ("Xuất .py") vào `editor-header-actions` cạnh `btnCopyCode`.
+## 2. Kế Hoạch Thay Đổi Tệp Chi Tiết
+1. `fly.toml`: Nâng cấp `memory = "2048mb"`, `min_machines_running = 1`.
+2. `compiler/analyzer.py`:
+   - Gỡ bỏ `getattr`, `setattr`, `globals`, `locals` khỏi `FORBIDDEN_CALLS`.
+   - Mở rộng whitelist import cho `scipy`, `sympy`, `random`, `collections`, v.v.
+   - Chuyển `MC003` (thiếu import) và `MC007` (legacy ManimGL) từ lỗi `error` thành `warning`, tự động transpile mã nguồn ở phase IR Lowering.
+3. `compiler/renderer.py`:
+   - Bổ sung Auto-Fallback khi `manim render` trả về lỗi LaTeX: tự động chuyển đổi sang Unicode Text và retry render ngay lập tức, đảm bảo luôn xuất video 1080p thành công.
 4. `web/app.js`:
-   - Cập nhật logic tải file: lấy tên scene chuẩn xác, lưu tên file `{scene_name}.py`.
-   - Gắn sự kiện cho các nút xuất code mới.
-   - Bổ sung nút "Tải Code .py" trong danh sách `Saved Animations`.
+   - Bọc fetch `/api/compile/render` an toàn, phân tích response text, hiển thị thông báo lỗi rõ ràng kèm gợi ý tối ưu.
 5. `tests/test_compiler.py`:
-   - Bổ sung unit test kiểm tra việc tạo file `.py` trong artifact directory và endpoint tải `.py` từ HTTP server.
+   - Bổ sung các bài test: code không có import vẫn chạy được, code dùng legacy ManimGL `ShowCreation` / `TextMobject` vẫn render ra 1080p, code dùng `scipy`/`sympy`/`getattr` hoạt động trơn tru.

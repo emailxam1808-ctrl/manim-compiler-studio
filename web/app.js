@@ -633,7 +633,22 @@
           quality: state.quality,
         }),
       });
-      const data = await resp.json();
+
+      const rawText = await resp.text();
+      let data;
+      try {
+        data = JSON.parse(rawText);
+      } catch (parseErr) {
+        if (!resp.ok) {
+          throw new Error(
+            `Máy chủ phản hồi mã lỗi HTTP ${resp.status} (${resp.statusText || "Gián đoạn mạng"}).\n` +
+            `Gợi ý: Hoạt ảnh thời lượng dài có thể mất nhiều thời gian render hơn trên máy chủ đám mây.\n` +
+            `👉 Hãy chuyển sang chế độ "1080p · 30 FPS (Nhanh)" ở góc trên để tăng tốc độ kết xuất gấp đôi.`
+          );
+        }
+        throw new Error(`Dữ liệu phản hồi từ máy chủ không hợp lệ:\n${rawText.slice(0, 300)}`);
+      }
+
       applyCompilerResponse(data, true);
       await Promise.all([refreshJobsHistory(), refreshSavedAnimations()]);
 
@@ -673,7 +688,16 @@
       el.videoRenderingOverlay.classList.add("hidden");
       el.videoErrorOverlay.classList.remove("hidden");
       el.errorOverlayTitle.textContent = t("playground.renderFailed");
-      el.errorOverlayMessage.textContent = String(err);
+      const errMsg = err?.message || String(err);
+      if (errMsg.includes("Unexpected end of JSON input") || errMsg.includes("Failed to execute 'json'")) {
+        el.errorOverlayMessage.textContent =
+          "Kết nối tới máy chủ kết xuất bị ngắt quãng hoặc quá thời gian chờ (Cloud Proxy Timeout).\n\n" +
+          "💡 Cách khắc phục:\n" +
+          "1. Hãy chọn chế độ '1080p · 30 FPS (Nhanh)' ở góc trên để giảm 50% thời gian render.\n" +
+          "2. Hoặc chạy trên máy tính nội bộ (http://127.0.0.1:8765) để tận dụng toàn bộ sức mạnh CPU Apple Silicon.";
+      } else {
+        el.errorOverlayMessage.textContent = errMsg;
+      }
     } finally {
       state.isCompiling = false;
       el.btnCompileRender.disabled = false;

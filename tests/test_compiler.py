@@ -288,16 +288,45 @@ class UnsafeScene(Scene):
         self.assertIn("MC002", codes)
         self.assertGreaterEqual(codes.count("MC002"), 3)
 
-    def test_failure_mc003_missing_manim_import(self) -> None:
+    def test_warning_mc003_missing_manim_import_auto_prepended(self) -> None:
+        """When Manim import is omitted, compiler warns MC003 and auto-prepends it in lowered code."""
         code = """class NoImportScene(Scene):
     def construct(self):
         c = Circle()
-        self.play(Create(c))
+        self.play(Create(c), run_time=0.4)
+        self.wait(0.1)
 """
         res = analyze_manim_source(code)
-        self.assertFalse(res.ok)
+        self.assertTrue(res.ok, "Expected ok=True because MC003 is now a resilient warning")
         codes = [d.code for d in res.diagnostics]
         self.assertIn("MC003", codes)
+        self.assertIn("from manim import *", res.lowered_code)
+
+        # Test real render without import directive
+        rendered = compile_and_render(code, scene_name="NoImportScene", quality="low")
+        self.assertTrue(rendered.ok, f"Render failed: {rendered.compiler_stderr}")
+
+    def test_warning_mc007_legacy_manimgl_api_auto_transpiled(self) -> None:
+        """Legacy ManimGL symbols (TextMobject, ShowCreation) warn MC007 and are auto-transpiled to Manim CE."""
+        code = """from manim import *
+
+class OldManimGL(Scene):
+    def construct(self):
+        t = TextMobject("Old")
+        c = Circle()
+        self.play(ShowCreation(c), Write(t), run_time=0.4)
+        self.wait(0.1)
+"""
+        res = analyze_manim_source(code)
+        self.assertTrue(res.ok, "Expected ok=True because MC007 is now auto-transpiled")
+        mc007 = [d for d in res.diagnostics if d.code == "MC007"]
+        self.assertEqual(len(mc007), 2)
+        self.assertIn("Text(", res.lowered_code)
+        self.assertIn("Create(", res.lowered_code)
+
+        # Test real render of legacy ManimGL code
+        rendered = compile_and_render(code, scene_name="OldManimGL", quality="low")
+        self.assertTrue(rendered.ok, f"Legacy render failed: {rendered.compiler_stderr}")
 
     def test_failure_mc004_missing_scene_subclass(self) -> None:
         code = """from manim import *
@@ -331,19 +360,6 @@ class BadSigScene(Scene):
         res2 = analyze_manim_source(code_no_self)
         self.assertFalse(res2.ok)
         self.assertIn("MC006", [d.code for d in res2.diagnostics])
-
-    def test_failure_mc007_legacy_manimgl_api(self) -> None:
-        code = """from manim import *
-
-class OldManimGL(Scene):
-    def construct(self):
-        t = TextMobject("Old")
-        self.play(ShowCreation(t))
-"""
-        res = analyze_manim_source(code)
-        self.assertFalse(res.ok)
-        mc007 = [d for d in res.diagnostics if d.code == "MC007"]
-        self.assertEqual(len(mc007), 2)
 
     def test_failure_mc008_invalid_play_or_runtime(self) -> None:
         code = """from manim import *
@@ -478,6 +494,25 @@ class ExportSourceScene(Scene):
         finally:
             httpd.shutdown()
             httpd.server_close()
+
+    def test_edge_case_latex_failure_auto_fallback_resilient_render(self) -> None:
+        """If LaTeX fails due to unknown macros, compiler resiliently falls back to Unicode Text and succeeds."""
+        code = r"""from manim import *
+
+class BadLatexScene(Scene):
+    def construct(self):
+        eq = MathTex(r"\thiscommanddoesnotexistinlatex{123}")
+        self.play(Write(eq), run_time=0.4)
+        self.wait(0.1)
+"""
+        res = compile_and_render(code, scene_name="BadLatexScene", quality="low")
+        self.assertTrue(res.ok, f"Expected resilient fallback to succeed, got: {res.compiler_stderr}")
+        self.assertEqual(res.status, "compiled")
+        mc011 = [d for d in res.diagnostics if d.code == "MC011"]
+        self.assertGreaterEqual(len(mc011), 1)
+        mp4_path = ARTIFACTS_DIR / str(res.job_id) / "BadLatexScene.mp4"
+        self.assertTrue(mp4_path.is_file())
+        self.assertGreater(mp4_path.stat().st_size, 1000)
 
     def test_strict_no_gradient_css_design_rule(self) -> None:
         """Verify that web/styles.css and web/index.html contain zero CSS gradients."""
