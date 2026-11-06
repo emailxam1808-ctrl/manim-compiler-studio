@@ -1,71 +1,66 @@
-# KẾ HOẠCH TỐI ƯU HOÁ THỜI GIAN RENDER VIDEO (AGENT 1: PLANNER)
+# KẾ HOẠCH THI CÔNG (PLANNER) - GIAO DIỆN & PHỐI MÀU CÚ PHÁP CHUẨN VS CODE CHO BỘ SOẠN THẢO CODE
 
 ## CÂU HỎI CÒN BỎ NGỎ
-*(Không có. Yêu cầu rõ ràng: Tối ưu hoá thời gian kết xuất video Manim chuẩn 1080p nhanh nhất có thể mà vẫn đảm bảo độ phân giải Full HD 1920x1080 và tính chính xác của hoạt ảnh).*
+*(Không có - Yêu cầu rõ ràng: Sao chép giao diện và bảng màu cú pháp chuẩn VS Code Dark+ cho vùng nhập code Manim để phân biệt trực quan các thành phần code: từ khóa, lớp, hàm, biến, chuỗi, số, chú thích).*
 
 ---
 
-## 1. Mục Tiêu & Phạm Vi Kỹ Thuật
-Tối ưu hóa toàn diện thời gian kết xuất (render time) cho mọi chương trình Manim trong Studio (cả môi trường local và cloud Fly.io), duy trì chuẩn xuất bản Full HD **1920×1080 (1080p)**:
-1. Giảm thời gian kết xuất lạnh (Cold Render) xuống mức tối thiểu (tăng tốc độ xử lý khung hình cairo + PyAV encoder).
-2. Tối ưu hóa thời gian kết xuất lặp (Iterative Re-render): Tái sử dụng phân đoạn hoạt ảnh (partial movie segments) đã biên dịch để các nhịp hoạt ảnh không thay đổi đạt **0.0 giây** tức thì.
-3. Loại bỏ triệt để các tác vụ chờ vô ích (như network call kiểm tra PyPI lúc kết thúc render).
-4. Tối ưu hóa xử lý bộ nhớ mảng NumPy -> PyAV VideoFrame khi phát các lệnh dừng/chờ (`self.wait`, frozen frames).
+## 1. MỤC TIÊU & YÊU CẦU DỰ ÁN
+- **Mục tiêu**: Nâng cấp vùng nhập code trong ứng dụng Manim Strict Compiler Studio (`web/index.html`, `web/styles.css`, `web/app.js`) thành trình soạn thảo chuyên nghiệp mang giao diện và bảng màu đặc trưng của **Visual Studio Code (Dark+ / Default Dark Modern)**.
+- **Yêu cầu chi tiết**:
+  1. **Khung soạn thảo (Editor Surface)**:
+     - Nền đen chuẩn VS Code Dark+ (`#1e1e1e`), đường phân cách và thanh số dòng (`#1e1e1e` / `#252526`, viền phải `#2d2d2d`).
+     - Số dòng (line gutter): Màu xám mờ `#858585`, dòng đang hoạt động (active line) sáng nổi bật `#c6c6c6` và in đậm.
+     - Dòng hiện tại (Current Line Highlight): Đánh dấu nền nhẹ `rgba(255, 255, 255, 0.04)`.
+     - Vùng chọn văn bản (Selection): Màu xanh đặc trưng của VS Code `#264f78`.
+     - Con trỏ nhấp nháy (Caret): Màu bạc sáng `#aeafad` hoặc xanh `#528bff`.
+     - Font chữ: Font lập trình chuẩn VS Code (`"Cascadia Code", "Fira Code", "JetBrains Mono", Menlo, Monaco, "Courier New", monospace`), cỡ chữ `13.5px`, line-height `22px`.
+  2. **Bảng màu phân biệt thành phần cú pháp (VS Code Dark+ Syntax Highlighting)**:
+     - **Từ khóa điều khiển & định nghĩa** (`class`, `def`, `from`, `import`, `return`, `if`, `else`, `elif`, `for`, `while`, `in`, `is`, `not`, `and`, `or`, `as`, `try`, `except`, `finally`, `with`, `lambda`, `pass`, `raise`, `yield`): Hồng tím **`#c586c0`**.
+     - **Biến đặc biệt & Hằng số nội tại** (`self`, `cls`, `True`, `False`, `None`): Xanh dương **`#569cd6`**.
+     - **Lớp đối tượng & Kiểu dữ liệu Manim** (`Scene`, `ThreeDScene`, `Circle`, `Square`, `Text`, `MathTex`, `Dot`, `VGroup`, `Create`, `Transform`, `FadeIn`, `FadeOut`, `VMobject`, v.v.): Xanh ngọc lam **`#4ec9b0`**.
+     - **Tên hàm & Phương thức gọi** (`construct`, `play`, `wait`, `add`, `remove`, `set_text`, `shift`, `scale`, `next_to`, `move_to`, v.v.): Vàng nhạt **`#dcdcaa`**.
+     - **Tên biến & Tham số hàm** (`circle`, `square`, `radius=`, `color=`, `run_time=`, `side_length=`, v.v.): Xanh lam nhạt **`#9cdcfe`**.
+     - **Hằng số màu sắc Manim** (`RED`, `BLUE`, `GREEN`, `YELLOW`, `WHITE`, `BLACK`, `PURPLE`, `ORANGE`, `PINK`, `CYAN`, `MAGENTA`, `LIME`, `BLUE_C`, v.v.): Xanh thiên thanh **`#4fc1ff`**.
+     - **Số học** (số nguyên, số thực `0`, `1`, `1.2`, `2.0`, `0.5`, `30`, `1920`): Xanh rêu phấn **`#b5cea8`**.
+     - **Chuỗi văn bản** (`"..."`, `'...'`, `"""..."""`, `r"..."`, `f"..."`): Nâu cam ấm **`#ce9178`**.
+     - **Ký tự thoát chuỗi** (`\n`, `\t`, `\\`, `\"`, `\'`): Vàng hổ phách **`#d7ba7d`**.
+     - **Chú thích** (`# ...`): Xanh lá rừng **`#6a9955`** (in nghiêng `italic`).
+     - **Toán tử & Dấu câu** (`=`, `+`, `-`, `*`, `/`, `(`, `)`, `[`, `]`, `{`, `}`, `,`, `:`, `.`): Xám sáng **`#d4d4d4`**.
+  3. **Kiến trúc kỹ thuật**:
+     - Sử dụng mô hình lớp phủ đồng bộ hai tầng (Overlaid Syntax Layer): Lớp dưới `<pre id="codeHighlight"><code id="codeHighlightBody"></code></pre>` hiển thị các thẻ `<span>` tô màu, lớp trên `<textarea id="codeEditor">` trong suốt (`color: transparent; -webkit-text-fill-color: transparent`) giữ toàn vẹn 100% khả năng gõ, con trỏ, undo/redo native, copy/paste, tìm kiếm.
+     - Đồng bộ tuyệt đối kích thước font, line-height, padding, scroll (`scrollTop`, `scrollLeft`) giữa textarea, pre và line gutter.
+     - Không sử dụng CDN ngoài để đảm bảo ứng dụng hoạt động 100% offline, nhanh và an toàn tuyệt đối.
+     - **Tuân thủ quy tắc nghiêm ngặt**: Tuyệt đối không dùng CSS Gradients (`linear-gradient` / `radial-gradient`).
 
 ---
 
-## 2. Các Điểm Nghẽn Đã Xác Định & Giải Pháp Kiến Trúc
+## 2. PHÂN CÔNG THI CÔNG TRONG DÂY CHUYỀN 4 AGENT
 
-### 2.1. Điểm nghẽn 1: Lệnh gọi mạng HTTPS PyPI chặn sau mỗi lần render
-- **Phân tích profiling**: Trong `manim.cli.render.commands.render`, sau khi render xong, Manim tự động thực hiện một request HTTPS tới `https://pypi.org/pypi/manim/json` (với DNS lookup + SSL handshake) nếu `config.notify_outdated_version` là `True`. Điều này làm tốn từ 200ms đến 2,000ms vô ích sau mỗi lần render.
-- **Giải pháp**:
-  - Truyền cờ `--silent` trong toàn bộ `cli_args` của `QUALITY_PRESETS`.
-  - Thiết lập cứng `config.notify_outdated_version = False` trong `MANIM_RUNTIME_LAUNCHER`.
+### Giai đoạn 2: Coder (Kỹ sư thi công)
+1. **HTML ([`web/index.html`](file:///Users/huyhoang/Downloads/manim-compiler-studio/web/index.html))**:
+   - Tái cấu trúc vùng `.code-editor-surface`: Thêm thẻ `<div class="editor-scroll-container">` bao bọc `<pre id="codeHighlight" class="code-highlight mono"><code id="codeHighlightBody"></code></pre>` và `<textarea id="codeEditor">`.
+2. **CSS ([`web/styles.css`](file:///Users/huyhoang/Downloads/manim-compiler-studio/web/styles.css))**:
+   - Thiết lập giao diện màu tối đặc trưng VS Code Dark+ cho vùng soạn thảo: `#1e1e1e`, `#252526`, `#2d2d2d`.
+   - Thiết lập hệ thống token class màu: `.tok-keyword`, `.tok-self`, `.tok-type`, `.tok-function`, `.tok-param`, `.tok-var`, `.tok-constant`, `.tok-number`, `.tok-string`, `.tok-escape`, `.tok-comment`, `.tok-operator`, `.tok-punct`.
+   - Đồng bộ hoàn hảo `font-family`, `font-size`, `line-height`, `padding`, `tab-size: 4`, `white-space: pre`.
+3. **JS ([`web/app.js`](file:///Users/huyhoang/Downloads/manim-compiler-studio/web/app.js))**:
+   - Gọi Local AI `qwen_coder_generate` sinh bộ tokenizer phân tích cú pháp Python & Manim theo chuẩn VS Code Dark+.
+   - Cài đặt hàm `highlightPythonCode(source)` chuyển mã nguồn thành HTML tokens.
+   - Kết nối sự kiện `input`, `scroll`, `keyup`, `click` để render thời gian thực không độ trễ và đồng bộ thanh cuộn với line gutter.
+   - Cập nhật dòng active highlight theo vị trí con trỏ chuột.
+   - Ghi nhật ký thi công vào [`.bangiao/thay-doi.md`](file:///Users/huyhoang/Downloads/manim-compiler-studio/.bangiao/thay-doi.md).
 
-### 2.2. Điểm nghẽn 2: Luồng render chính bị chặn bởi việc nén video tuần tự (`max_inflight_encoders: 1`)
-- **Phân tích profiling**: Mặc định Manim CE đặt `max_inflight_encoders = 1`, nghĩa là luồng render chính của cảnh dừng lại hoàn toàn ở cuối mỗi animation (`self.join()`) để chờ luồng PyAV nén xong file mp4 phân đoạn rồi mới tính toán animation tiếp theo.
-- **Giải pháp**:
-  - Cấu hình `--max-inflight-encoders 4` trong `QUALITY_PRESETS` và `MANIM_RUNTIME_LAUNCHER`.
-  - Luồng tính toán hoạt ảnh tiếp tục chạy ngay trên CPU trong khi các worker nén video chạy ngầm trên các nhân CPU khác.
+### Giai đoạn 3: Tester (Kiểm thử độc lập)
+1. Tạo test kiểm thử trong [`tests/test_compiler.py`](file:///Users/huyhoang/Downloads/manim-compiler-studio/tests/test_compiler.py):
+   - Kiểm tra cấu trúc DOM lớp phủ cú pháp trong `web/index.html`.
+   - Kiểm tra các class token chuẩn VS Code trong `web/styles.css`.
+   - Quét đảm bảo không vi phạm quy tắc cấm CSS gradient.
+   - Chạy toàn bộ 30+ tests hiện có và kiểm tra 100% pass.
+2. Ghi nhận kết quả vào [`.bangiao/ket-qua-test.md`](file:///Users/huyhoang/Downloads/manim-compiler-studio/.bangiao/ket-qua-test.md).
 
-### 2.3. Điểm nghẽn 3: Bộ giải mã libx264 chưa tận dụng tối đa đa nhân và preset siêu tốc
-- **Phân tích profiling**: Mặc định libx264 không được chỉ định tham số điều chỉnh đa luồng và bỏ qua tối ưu giải mã nhanh.
-- **Giải pháp**: Bổ sung các tham số nén tối ưu:
-  - `--encoder-option preset=ultrafast`
-  - `--encoder-option tune=fastdecode`
-  - `--encoder-option threads=0` (tự động sử dụng toàn bộ nhân CPU có sẵn)
-  - `--encoder-option crf=20` (giữ chất lượng hình ảnh sắc nét ở 1080p nhưng nén 1-pass siêu tốc)
-
-### 2.4. Điểm nghẽn 4: Cấp phát bộ nhớ lặp lại trong `VideoSegmentEncoder.write_frame` khi chạy `self.wait(...)`
-- **Phân tích profiling**: Khi chạy `self.wait(2.0)` ở 30fps (60 frame), Manim gọi `av.VideoFrame.from_ndarray(pixels)` 60 lần trên cùng một mảng NumPy 8.3 MB, tốn gần 500 MB RAM và ~67ms chỉ cho việc sao chép khung hình tĩnh.
-- **Giải pháp**:
-  - Trong `MANIM_RUNTIME_LAUNCHER`, vá `VideoSegmentEncoder.write_frame`: Nếu `repeat > 1`, tạo `base_frame = av.VideoFrame.from_ndarray(pixels)` một lần duy nhất, sau đó cập nhật `base_frame.pts` trong vòng lặp. Tốc độ nén frame lặp tăng từ 67ms xuống 2ms (nhanh gấp 33 lần).
-
-### 2.5. Điểm nghẽn 5: Mất sạch bộ đệm Partial Movie Files do mỗi render chạy trong `TemporaryDirectory`
-- **Phân tích profiling**: Manim CE có sẵn tính năng lưu cache các phân đoạn video mp4 (`partial_movie_files`) theo mã băm trạng thái animation. Nhưng vì Studio tạo thư mục tạm mới mỗi lần render, cache này bị xóa sạch. Khi người dùng chỉnh sửa hoạt ảnh hoặc re-render, toàn bộ 10-20 animation đều phải vẽ lại từ đầu.
-- **Giải pháp**:
-  - Tạo thư mục dùng chung `SHARED_VIDEOS_CACHE_DIR = ARTIFACTS_DIR / "_shared_videos_cache"`.
-  - Trong `compile_and_render`, tạo symlink từ `media_dir / "videos" / "scene_unit"` sang `SHARED_VIDEOS_CACHE_DIR / "scene_unit"`.
-  - Khi người dùng sửa một đoạn nhỏ trong kịch bản (ví dụ chỉ sửa nhịp cuối), toàn bộ các nhịp trước đó được Manim CE nhận diện là `is_already_cached(hash)` -> **bỏ qua việc vẽ cairo 100%**, chỉ render nhịp bị sửa đổi và ghép lại bằng PyAV trong <1 giây.
-
-### 2.6. Điểm nghẽn 6: Cải thiện trải nghiệm người dùng & Telemetry tốc độ render
-- **Giải pháp**:
-  - Bổ sung thông tin đo đạc FPS render thực tế và tỷ lệ thời gian thực (ví dụ: `Tốc độ: 42.5 FPS (1.42× Realtime)`) vào kết quả compile metrics.
-  - Cập nhật giao diện thanh trạng thái để người dùng thấy rõ hiệu suất tối ưu.
-
----
-
-## 3. Kế Hoạch Triển Khai (Dành cho Agent 2: Coder)
-1. **`compiler/renderer.py`**:
-   - Thêm `SHARED_VIDEOS_CACHE_DIR = ARTIFACTS_DIR / "_shared_videos_cache"` và logic tạo symlink cho `videos/scene_unit`.
-   - Cập nhật `QUALITY_PRESETS`: Bổ sung `--max-inflight-encoders 4`, `--encoder-option preset=ultrafast`, `--encoder-option tune=fastdecode`, `--encoder-option threads=0`, `--silent`.
-   - Nâng cấp `MANIM_RUNTIME_LAUNCHER`:
-     - Tắt `config.notify_outdated_version = False`.
-     - Tối ưu `VideoSegmentEncoder.write_frame` tái sử dụng `base_frame` khi `repeat > 1`.
-     - Tự động truyền cấu hình nén đa luồng `threads=0` cho codec.
-   - Thêm tính toán `render_fps` và `realtime_factor` vào `CompilationResult` để hiển thị.
-2. **`web/app.js` & `web/index.html`**:
-   - Hiển thị telemetry tốc độ render (`FPS` & `tốc độ render`) trong thanh trạng thái.
-   - Giữ nguyên thiết kế tuân thủ 0 CSS gradient.
-3. **`tests/test_compiler.py`**:
-   - Thêm bài kiểm thử đo lường tính năng Partial Movie Caching, VideoFrame optimization, và không kết nối mạng ngoại vi.
+### Giai đoạn 4: Reviewer (Giám sát & Ký duyệt)
+1. Kiểm tra `git diff`.
+2. Rà soát độc lập bằng Local AI `qwen_coder_review` (Qwen2.5-Coder 7B).
+3. Xuất phán quyết ra [`.bangiao/danh-gia.md`](file:///Users/huyhoang/Downloads/manim-compiler-studio/.bangiao/danh-gia.md) (`PHAN QUYET: CHOT`).
+4. Commit trên nhánh `feature/manim-strict-compiler` và deploy cập nhật lên Fly.io `https://manimlocal.fly.dev`.

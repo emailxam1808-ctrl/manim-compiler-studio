@@ -209,18 +209,21 @@
             </div>
           </div>
 
-          <!-- Code Editor Surface -->
+          <!-- Code Editor Surface (VS Code Dark+ Overlaid Syntax Architecture) -->
           <div class="code-editor-surface">
             <div id="lineGutter" class="line-gutter mono" aria-hidden="true"></div>
-            <textarea
-              id="codeEditor"
-              class="code-textarea mono"
-              spellcheck="false"
-              autocapitalize="off"
-              autocomplete="off"
-              autocorrect="off"
-              aria-label="Editor content"
-            ></textarea>
+            <div class="editor-scroll-container">
+              <pre id="codeHighlight" class="code-highlight mono" aria-hidden="true"><code id="codeHighlightBody"></code></pre>
+              <textarea
+                id="codeEditor"
+                class="code-textarea mono"
+                spellcheck="false"
+                autocapitalize="off"
+                autocomplete="off"
+                autocorrect="off"
+                aria-label="Editor content"
+              ></textarea>
+            </div>
           </div>
 
           <!-- Compiler Status & Timeline Sync Footer -->

@@ -1,30 +1,53 @@
-# NHẬT KÝ THI CÔNG TỐI ƯU HOÁ RENDER VIDEO (AGENT 2: CODER)
+# NHẬT KÝ THAY ĐỔI (CODER) - GIAO DIỆN & PHỐI MÀU CÚ PHÁP CHUẨN VS CODE DARK+
 
-## 1. Bám sát Kế hoạch `.bangiao/ke-hoach.md`
-Toàn bộ các giải pháp tối ưu hóa thời gian kết xuất video trong bản kế hoạch đã được thi công chính xác 100%, kết hợp mô hình cục bộ `qwen_coder_generate` (Qwen2.5-Coder 7B) cho đoạn vá monkey patch `VideoSegmentEncoder.write_frame`.
+## 1. TỔNG QUAN THI CÔNG
+- Bám sát 100% bản vẽ thi công tại [`.bangiao/ke-hoach.md`](file:///Users/huyhoang/Downloads/manim-compiler-studio/.bangiao/ke-hoach.md).
+- Không có câu hỏi bỏ ngỏ nào chưa được giải đáp.
+- Kết hợp mô hình cục bộ `qwen_coder_generate` (Qwen2.5-Coder 7B) qua MCP để thiết kế bộ tokenizer nhận diện và phân loại token cú pháp Python/Manim.
+- Tuân thủ tuyệt đối quy tắc cấm CSS gradient (Zero Gradients Policy).
 
-## 2. Chi tiết các File đã sửa đổi
+---
 
-### 2.1. `compiler/renderer.py`
-- **Loại bỏ tác vụ chờ vô ích (`--silent` & `notify_outdated_version = False`)**:
-  - Chặn lệnh gọi mạng HTTPS ngầm tới `https://pypi.org/pypi/manim/json` lúc kết thúc render, cắt giảm từ 200ms đến 2,000ms thời gian chờ rỗng.
-- **Nén video song song (`--max-inflight-encoders 4`)**:
-  - Không còn chặn luồng tính toán cảnh chính. Khi một animation kết thúc, việc nén phân đoạn mp4 được giao cho luồng công nhân (worker thread) ngầm, luồng chính lập tức tính toán animation tiếp theo.
-- **Tối ưu hóa bộ mã hóa libx264 (`COMMON_ENCODER_CLI_ARGS`)**:
-  - Thiết lập `preset=ultrafast` (thuật toán ước lượng chuyển động nhanh nhất của x264).
-  - Thiết lập `tune=fastdecode` (tắt deblocking filter, tăng tốc độ muxing và giải mã).
-  - Thiết lập `threads=0` (tự động huy động toàn bộ nhân CPU có sẵn).
-  - Áp dụng đồng bộ cho mọi preset (`low`, `medium`, `high`) để đảm bảo xuất Full HD 1080p nhanh nhất.
-- **Tối ưu hóa cấp phát bộ nhớ frame lặp (`VideoSegmentEncoder.write_frame`)**:
-  - Thay vì gọi `av.VideoFrame.from_ndarray(pixels)` lặp đi lặp lại hàng chục lần (gây tốn hàng trăm MB RAM và độ trễ), frame cơ sở được tạo 1 lần duy nhất và chỉ cập nhật `pts` trong vòng lặp nén.
-- **Bộ nhớ đệm phân đoạn video dùng chung (`SHARED_VIDEOS_CACHE_DIR`)**:
-  - Tạo liên kết động (symlink) `media/videos/scene_unit` sang `.manim_builds/_shared_videos_cache/scene_unit`.
-  - Các nhịp hoạt ảnh không thay đổi trong scene sẽ được Manim CE nhận diện ngay lập tức (`is_already_cached`), **bỏ qua 100% thời gian vẽ khung hình cairo**.
-- **Đo lường & Telemetry hiệu năng**:
-  - Tính toán `render_fps` và `speed_factor` (tỷ lệ so với thời gian thực) và lưu vào `CompilationStageMetric`.
-  - Ưu tiên chọn đúng file MP4 trùng tên `target_scene` trong thư mục media.
+## 2. CHI TIẾT THAY ĐỔI THEO TỪNG TỆP
 
-### 2.2. `web/app.js`
-- Cập nhật hiển thị telemetry tốc độ render (`FPS render` và `tốc độ realtime`) trên thanh tóm tắt biên dịch.
-- Hiển thị thời gian hoàn thành chính xác hoặc huy hiệu `Cache ⚡ (0.0s)` khi trúng bộ nhớ đệm.
-- Tuân thủ nghiêm ngặt quy tắc không sử dụng bất kỳ CSS gradient nào.
+### 2.1. Cấu trúc DOM ([`web/index.html`](file:///Users/huyhoang/Downloads/manim-compiler-studio/web/index.html))
+- Tái cấu trúc khu vực `.code-editor-surface`:
+  - Thêm thẻ chứa `<div class="editor-scroll-container">` bọc cấu trúc hai lớp đồng bộ:
+    - Lớp dưới: `<pre id="codeHighlight" class="code-highlight mono" aria-hidden="true"><code id="codeHighlightBody"></code></pre>` hiển thị các thẻ `<span>` cú pháp được tô màu.
+    - Lớp trên: `<textarea id="codeEditor" class="code-textarea mono">` giữ nguyên toàn vẹn tính năng nhập liệu native, con trỏ, phím tắt, undo/redo.
+
+### 2.2. Bảng màu & Giao diện VS Code Dark+ ([`web/styles.css`](file:///Users/huyhoang/Downloads/manim-compiler-studio/web/styles.css))
+- **Mặt biên soạn (Editor Surface)**:
+  - Nền đen `#1e1e1e` (chuẩn VS Code Dark+).
+  - Khung số dòng (Line gutter) nền `#1e1e1e`, viền phải `#2d2d2d`, số dòng `#858585`, số dòng đang chọn sáng `#c6c6c6` in đậm.
+  - Vùng bôi đen văn bản (Selection) màu xanh đặc trưng VS Code `#264f78`.
+  - Con trỏ gõ văn bản (Caret) màu xám bạc `#aeafad`.
+- **Hệ thống token màu chuẩn VS Code Dark+**:
+  - `.tok-keyword`: `#c586c0` (Hồng tím: `def`, `class`, `from`, `import`, `return`, `if`, `for`, `while`, v.v.)
+  - `.tok-self`: `#569cd6` (Xanh dương: `self`, `cls`)
+  - `.tok-builtin-const`: `#569cd6` (Xanh dương: `True`, `False`, `None`)
+  - `.tok-type`: `#4ec9b0` (Xanh ngọc lam: `Scene`, `Circle`, `Square`, `Text`, `MathTex`, `Create`, `Transform`, v.v.)
+  - `.tok-function`: `#dcdcaa` (Vàng nhạt: `construct`, `play`, `wait`, `add`, `scale`, `shift`, v.v.)
+  - `.tok-param`: `#9cdcfe` (Xanh lam nhạt: `radius=`, `color=`, `run_time=`)
+  - `.tok-var`: `#9cdcfe` (Xanh lam nhạt: `circle`, `square`, `colors`, v.v.)
+  - `.tok-constant`: `#4fc1ff` (Xanh thiên thanh: `RED`, `BLUE`, `GREEN`, `YELLOW`, `WHITE`, `BLACK`, v.v.)
+  - `.tok-number`: `#b5cea8` (Xanh rêu phấn: `0`, `1`, `1.2`, `2.0`, `0.5`, `30`, `1080`)
+  - `.tok-string`: `#ce9178` (Nâu cam ấm: `"..."`, `'...'`, `"""..."""`)
+  - `.tok-escape`: `#d7ba7d` (Vàng hổ phách: `\n`, `\t`, `\\`, `\"`)
+  - `.tok-comment`: `#6a9955` (Xanh lá rừng in nghiêng: `# ...`)
+  - `.tok-decorator`: `#dcdcaa` (Vàng nhạt: `@property`)
+  - `.tok-operator`, `.tok-punct`: `#d4d4d4` (Xám sáng)
+- **Thanh công cụ & Chân trang**: Phối màu tối đồng bộ với `#252526` và `#1e1e1e`.
+
+### 2.3. Logic Tô Màu & Đồng Bộ Cuộn ([`web/app.js`](file:///Users/huyhoang/Downloads/manim-compiler-studio/web/app.js))
+- Bổ sung `highlightPythonVSCode(code)`: Tokenizer nhanh, an toàn với escape HTML (`escapeHtml`), nhận diện đầy đủ chuỗi nhiều dòng, comment, hằng số màu Manim, từ khóa và kiểu đối tượng.
+- Bổ sung `syncSyntaxHighlight()`: Đồng bộ nội dung innerHTML của `#codeHighlightBody` và đồng bộ `scrollTop`, `scrollLeft` với `#codeEditor`.
+- Tự động gọi `syncSyntaxHighlight()` trong `renderLineGutter()`, sự kiện `input`, `scroll`, và phím `Tab`.
+- Cập nhật số dòng active trong `updateCursorStatus()` (`active-gutter-line`).
+- Tự động đồng bộ khi nhảy dòng `jumpToLine()`.
+
+---
+
+## 3. BÀN GIAO SANG TESTER
+- Mã nguồn hoàn thiện, không lỗi cú pháp JS/CSS/HTML.
+- Bàn giao sang **Agent 3: Tester** để thiết lập kiểm thử tự động độc lập và xác thực toàn diện.

@@ -163,6 +163,8 @@
     compilePlayIcon: document.getElementById("compilePlayIcon"),
     compileBtnLabel: document.getElementById("compileBtnLabel"),
     lineGutter: document.getElementById("lineGutter"),
+    codeHighlight: document.getElementById("codeHighlight"),
+    codeHighlightBody: document.getElementById("codeHighlightBody"),
     codeEditor: document.getElementById("codeEditor"),
     cursorPosText: document.getElementById("cursorPosText"),
     astQuickStats: document.getElementById("astQuickStats"),
@@ -285,6 +287,148 @@
     }
   }
 
+  // ===================================================================
+  // VS CODE DARK+ PYTHON & MANIM SYNTAX HIGHLIGHTING TOKENIZER
+  // ===================================================================
+  const VSCODE_KEYWORDS = new Set([
+    "def", "class", "from", "import", "return", "if", "else", "elif",
+    "for", "while", "in", "is", "not", "and", "or", "as", "try",
+    "except", "finally", "with", "lambda", "pass", "raise", "yield",
+    "break", "continue", "global", "nonlocal", "assert", "del", "async", "await"
+  ]);
+
+  const VSCODE_SPECIALS = new Set(["self", "cls"]);
+  const VSCODE_CONSTS = new Set(["True", "False", "None"]);
+
+  const MANIM_COLOR_CONSTANTS = new Set([
+    "RED", "BLUE", "GREEN", "YELLOW", "WHITE", "BLACK", "PURPLE", "ORANGE",
+    "PINK", "TEAL", "CYAN", "MAGENTA", "LIME", "GREY", "GRAY", "GOLD", "MAROON",
+    "DARK_BLUE", "LIGHT_PINK", "LIGHT_BROWN", "DARK_BROWN",
+    "BLUE_A", "BLUE_B", "BLUE_C", "BLUE_D", "BLUE_E",
+    "TEAL_A", "TEAL_B", "TEAL_C", "TEAL_D", "TEAL_E",
+    "GREEN_A", "GREEN_B", "GREEN_C", "GREEN_D", "GREEN_E",
+    "YELLOW_A", "YELLOW_B", "YELLOW_C", "YELLOW_D", "YELLOW_E",
+    "GOLD_A", "GOLD_B", "GOLD_C", "GOLD_D", "GOLD_E",
+    "RED_A", "RED_B", "RED_C", "RED_D", "RED_E",
+    "MAROON_A", "MAROON_B", "MAROON_C", "MAROON_D", "MAROON_E",
+    "PURPLE_A", "PURPLE_B", "PURPLE_C", "PURPLE_D", "PURPLE_E",
+    "GREY_A", "GREY_B", "GREY_C", "GREY_D", "GREY_E",
+    "UP", "DOWN", "LEFT", "RIGHT", "OUT", "IN", "ORIGIN", "UL", "UR", "DL", "DR"
+  ]);
+
+  function highlightPythonVSCode(code) {
+    if (!code) return "";
+
+    // Regex tokens:
+    // 1. Comments: #.*
+    // 2. Triple-quoted strings: """...""" or '''...'''
+    // 3. Single-quoted strings (with unclosed quote up to EOL): [frbu]*("..."|'...')
+    // 4. Decorators: @\w+
+    // 5. Numbers: hex, float, int
+    // 6. Identifiers: [a-zA-Z_]\w*
+    // 7. Operators: +, -, *, /, ==, etc.
+    // 8. Punctuation: (), [], {}, :, ,, .
+    // 9. Whitespace
+    const tokenRegex = /(#.*$)|("""[\s\S]*?"""|'''[\s\S]*?''')|([frbuFRBU]{0,2}(?:"(?:[^"\\\n]|\\.)*(?:"|$)|'(?:[^'\\\n]|\\.)*(?:'|$)))|(@[a-zA-Z_]\w*)|(\b0x[0-9a-fA-F]+\b|\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\b)|([a-zA-Z_]\w*)|([+\-*/%^&|~<>!=:]+)|([(),.\[\]{}])|(\s+)/gm;
+
+    let html = "";
+    let lastIndex = 0;
+    let match;
+
+    while ((match = tokenRegex.exec(code)) !== null) {
+      if (match.index > lastIndex) {
+        html += escapeHtml(code.slice(lastIndex, match.index));
+      }
+      lastIndex = tokenRegex.lastIndex;
+
+      const [
+        full,
+        comment,
+        tripleString,
+        singleString,
+        decorator,
+        number,
+        identifier,
+        operator,
+        punct,
+        whitespace
+      ] = match;
+
+      if (whitespace) {
+        html += whitespace;
+      } else if (comment) {
+        html += `<span class="tok-comment">${escapeHtml(comment)}</span>`;
+      } else if (tripleString) {
+        const highlightedStr = escapeHtml(tripleString).replace(
+          /\\([nrtbfav0\\'""]|x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4})/g,
+          '<span class="tok-escape">$&</span>'
+        );
+        html += `<span class="tok-string">${highlightedStr}</span>`;
+      } else if (singleString) {
+        const highlightedStr = escapeHtml(singleString).replace(
+          /\\([nrtbfav0\\'""]|x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4})/g,
+          '<span class="tok-escape">$&</span>'
+        );
+        html += `<span class="tok-string">${highlightedStr}</span>`;
+      } else if (decorator) {
+        html += `<span class="tok-decorator">${escapeHtml(decorator)}</span>`;
+      } else if (number) {
+        html += `<span class="tok-number">${escapeHtml(number)}</span>`;
+      } else if (identifier) {
+        const remaining = code.slice(lastIndex);
+        const nextCharMatch = remaining.match(/^\s*([(=:])/);
+        const nextSymbol = nextCharMatch ? nextCharMatch[1] : "";
+
+        if (VSCODE_KEYWORDS.has(identifier)) {
+          html += `<span class="tok-keyword">${escapeHtml(identifier)}</span>`;
+        } else if (VSCODE_SPECIALS.has(identifier)) {
+          html += `<span class="tok-self">${escapeHtml(identifier)}</span>`;
+        } else if (VSCODE_CONSTS.has(identifier)) {
+          html += `<span class="tok-builtin-const">${escapeHtml(identifier)}</span>`;
+        } else if (MANIM_COLOR_CONSTANTS.has(identifier)) {
+          html += `<span class="tok-constant">${escapeHtml(identifier)}</span>`;
+        } else if (nextSymbol === "=" && !remaining.match(/^\s*==/)) {
+          html += `<span class="tok-param">${escapeHtml(identifier)}</span>`;
+        } else if (nextSymbol === "(") {
+          if (/^[A-Z]/.test(identifier)) {
+            html += `<span class="tok-type">${escapeHtml(identifier)}</span>`;
+          } else {
+            html += `<span class="tok-function">${escapeHtml(identifier)}</span>`;
+          }
+        } else if (/^[A-Z]/.test(identifier)) {
+          html += `<span class="tok-type">${escapeHtml(identifier)}</span>`;
+        } else {
+          html += `<span class="tok-var">${escapeHtml(identifier)}</span>`;
+        }
+      } else if (operator) {
+        html += `<span class="tok-operator">${escapeHtml(operator)}</span>`;
+      } else if (punct) {
+        html += `<span class="tok-punct">${escapeHtml(punct)}</span>`;
+      } else {
+        html += escapeHtml(full);
+      }
+    }
+
+    if (lastIndex < code.length) {
+      html += escapeHtml(code.slice(lastIndex));
+    }
+
+    if (code.endsWith("\n")) {
+      html += " ";
+    }
+
+    return html;
+  }
+
+  function syncSyntaxHighlight() {
+    if (!el.codeHighlightBody || !el.codeEditor) return;
+    el.codeHighlightBody.innerHTML = highlightPythonVSCode(el.codeEditor.value || "");
+    if (el.codeHighlight) {
+      el.codeHighlight.scrollTop = el.codeEditor.scrollTop;
+      el.codeHighlight.scrollLeft = el.codeEditor.scrollLeft;
+    }
+  }
+
   // Exact AnimG Regex Scene Detection + Line Gutter
   function detectSceneFromRegex(code) {
     try {
@@ -297,6 +441,7 @@
 
   function renderLineGutter() {
     const code = el.codeEditor.value || "";
+    syncSyntaxHighlight();
     const lines = code.split("\n");
     const diagByLine = new Map();
 
@@ -342,6 +487,10 @@
 
     el.lineGutter.innerHTML = htmlParts.join("");
     el.lineGutter.scrollTop = el.codeEditor.scrollTop;
+    if (el.codeHighlight) {
+      el.codeHighlight.scrollTop = el.codeEditor.scrollTop;
+      el.codeHighlight.scrollLeft = el.codeEditor.scrollLeft;
+    }
   }
 
   function updateCursorStatus() {
@@ -351,6 +500,12 @@
     const ln = lines.length;
     const col = lines[lines.length - 1].length + 1;
     el.cursorPosText.textContent = `Dòng ${ln}, Cột ${col}`;
+
+    const gutterLines = el.lineGutter.querySelectorAll(".gutter-line");
+    gutterLines.forEach((gl) => {
+      const lineNum = Number(gl.getAttribute("data-line"));
+      gl.classList.toggle("active-gutter-line", lineNum === ln);
+    });
   }
 
   function jumpToLine(lineNumber) {
@@ -365,6 +520,10 @@
     const lineHeight = 22;
     el.codeEditor.scrollTop = Math.max(0, (targetIdx - 4) * lineHeight);
     el.lineGutter.scrollTop = el.codeEditor.scrollTop;
+    if (el.codeHighlight) {
+      el.codeHighlight.scrollTop = el.codeEditor.scrollTop;
+      el.codeHighlight.scrollLeft = el.codeEditor.scrollLeft;
+    }
     updateCursorStatus();
   }
 
@@ -1060,6 +1219,10 @@
     // Editor Events
     el.codeEditor.addEventListener("scroll", () => {
       el.lineGutter.scrollTop = el.codeEditor.scrollTop;
+      if (el.codeHighlight) {
+        el.codeHighlight.scrollTop = el.codeEditor.scrollTop;
+        el.codeHighlight.scrollLeft = el.codeEditor.scrollLeft;
+      }
     });
 
     el.codeEditor.addEventListener("input", () => {

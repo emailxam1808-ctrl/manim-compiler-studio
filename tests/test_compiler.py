@@ -776,6 +776,111 @@ class SharedMovieCacheScene(Scene):
         cached_segments = list((SHARED_VIDEOS_CACHE_DIR / "partial_movie_files").rglob("*.mp4"))
         self.assertGreater(len(cached_segments), 0, "No partial movie segments found in shared cache")
 
+    def test_happy_path_vscode_editor_dom_and_tokens(self) -> None:
+        """Verify VS Code Dark+ editor DOM structure, CSS tokens, and JavaScript tokenizer."""
+        index_html = (PROJECT_ROOT / "web" / "index.html").read_text(encoding="utf-8")
+        styles_css = (PROJECT_ROOT / "web" / "styles.css").read_text(encoding="utf-8")
+        app_js = (PROJECT_ROOT / "web" / "app.js").read_text(encoding="utf-8")
+
+        # 1. HTML DOM Structure
+        self.assertIn('id="codeHighlight"', index_html)
+        self.assertIn('id="codeHighlightBody"', index_html)
+        self.assertIn('class="editor-scroll-container"', index_html)
+        self.assertIn('id="codeEditor"', index_html)
+
+        # 2. CSS Styles & VS Code Dark+ Palette
+        self.assertIn(".editor-scroll-container", styles_css)
+        self.assertIn(".code-highlight", styles_css)
+        self.assertIn("#1e1e1e", styles_css)  # VS Code Dark+ background
+        self.assertIn("#264f78", styles_css)  # VS Code selection color
+        self.assertIn(".tok-keyword", styles_css)
+        self.assertIn("#c586c0", styles_css)  # Keyword pink
+        self.assertIn(".tok-type", styles_css)
+        self.assertIn("#4ec9b0", styles_css)  # Type turquoise
+        self.assertIn(".tok-function", styles_css)
+        self.assertIn("#dcdcaa", styles_css)  # Function yellow
+        self.assertIn(".tok-param", styles_css)
+        self.assertIn(".tok-var", styles_css)
+        self.assertIn("#9cdcfe", styles_css)  # Parameter/variable light blue
+        self.assertIn(".tok-constant", styles_css)
+        self.assertIn("#4fc1ff", styles_css)  # Constant bright blue
+        self.assertIn(".tok-number", styles_css)
+        self.assertIn("#b5cea8", styles_css)  # Number sage green
+        self.assertIn(".tok-string", styles_css)
+        self.assertIn("#ce9178", styles_css)  # String terracotta
+        self.assertIn(".tok-comment", styles_css)
+        self.assertIn("#6a9955", styles_css)  # Comment green
+        self.assertIn(".tok-escape", styles_css)
+        self.assertIn("#d7ba7d", styles_css)  # Escape amber
+
+        # 3. JavaScript Logic
+        self.assertIn("function highlightPythonVSCode", app_js)
+        self.assertIn("function syncSyntaxHighlight", app_js)
+        self.assertIn("codeHighlightBody", app_js)
+        self.assertIn("active-gutter-line", app_js)
+
+    def test_edge_case_vscode_syntax_tokenizer_node_execution(self) -> None:
+        """Execute highlightPythonVSCode via Node.js to verify accurate token classification."""
+        import subprocess
+
+        node_script = """
+const fs = require('fs');
+const appJs = fs.readFileSync('web/app.js', 'utf-8');
+
+// Extract highlightPythonVSCode and constants
+const fnMatch = appJs.match(/(const VSCODE_KEYWORDS = [\\s\\S]*?function highlightPythonVSCode[\\s\\S]*?\\n  \\})/);
+if (!fnMatch) {
+  console.error("Function highlightPythonVSCode not found in web/app.js");
+  process.exit(1);
+}
+
+function escapeHtml(s) {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+
+eval(fnMatch[1]);
+
+const sample = `from manim import *
+# Sample scene for test
+class GeometryDemo(Scene):
+    def construct(self):
+        c = Circle(radius=1.5, color=BLUE)
+        self.play(Create(c), run_time=2.0)
+        self.wait(0.5)
+`;
+
+const res = highlightPythonVSCode(sample);
+console.log(res);
+"""
+        proc = subprocess.run(
+            ["node", "-e", node_script],
+            cwd=str(PROJECT_ROOT),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, f"Node tokenizer error: {proc.stderr}")
+        output = proc.stdout
+
+        # Verify key tokens
+        self.assertIn('class="tok-keyword">from</span>', output)
+        self.assertIn('class="tok-keyword">class</span>', output)
+        self.assertIn('class="tok-type">GeometryDemo</span>', output)
+        self.assertIn('class="tok-type">Scene</span>', output)
+        self.assertIn('class="tok-keyword">def</span>', output)
+        self.assertIn('class="tok-function">construct</span>', output)
+        self.assertIn('class="tok-self">self</span>', output)
+        self.assertIn('class="tok-type">Circle</span>', output)
+        self.assertIn('class="tok-param">radius</span>', output)
+        self.assertIn('class="tok-number">1.5</span>', output)
+        self.assertIn('class="tok-constant">BLUE</span>', output)
+        self.assertIn('class="tok-function">play</span>', output)
+        self.assertIn('class="tok-type">Create</span>', output)
+        self.assertIn('class="tok-param">run_time</span>', output)
+        self.assertIn('class="tok-number">2.0</span>', output)
+        self.assertIn('class="tok-function">wait</span>', output)
+        self.assertIn('class="tok-comment"># Sample scene for test</span>', output)
+
 
 if __name__ == "__main__":
     unittest.main()
