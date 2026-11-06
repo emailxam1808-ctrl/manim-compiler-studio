@@ -4,10 +4,12 @@ FROM manimcommunity/manim:v0.18.0
 
 USER root
 
-# Install vntex and extra fonts/tools for Vietnamese LaTeX support if needed
+# Install vntex and extra fonts/tools for Vietnamese LaTeX support in both Debian TeXLive and TinyTeX
 RUN apt-get update && apt-get install -y --no-install-recommends \
     texlive-lang-other \
     texlive-fonts-recommended \
+    && (tlmgr install vntex || true) \
+    && (mktexlsr || true) \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
