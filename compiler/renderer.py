@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import functools
 import hashlib
 import json
 import os
@@ -128,8 +129,13 @@ MANIM_RUNTIME_LAUNCHER = (
     "    config['max_inflight_encoders'] = 4\n"
     "except Exception:\n"
     "    pass\n"
-    "_VN_TEX_TEMPLATE = TexTemplate()\n"
-    "_VN_TEX_TEMPLATE.add_to_preamble(r'\\usepackage[T5]{fontenc}' '\\n' r'\\usepackage[utf8]{inputenc}')\n"
+    "_VN_TEX_TEMPLATE = None\n"
+    "def _get_vn_tex_template():\n"
+    "    global _VN_TEX_TEMPLATE\n"
+    "    if _VN_TEX_TEMPLATE is None:\n"
+    "        _VN_TEX_TEMPLATE = TexTemplate()\n"
+    "        _VN_TEX_TEMPLATE.add_to_preamble(r'\\usepackage[T5]{fontenc}' '\\n' r'\\usepackage[utf8]{inputenc}')\n"
+    "    return _VN_TEX_TEMPLATE\n"
     "_orig_tex_to_svg_file = _tfw.tex_to_svg_file\n"
     "_svg_memo = {}\n"
     "def _strip_vn_accents(s):\n"
@@ -141,7 +147,7 @@ MANIM_RUNTIME_LAUNCHER = (
     "    use_vn = False\n"
     "    if not expression.isascii():\n"
     "        if tex_template is None or 'T5' not in getattr(tex_template, 'body', ''):\n"
-    "            tex_template = _VN_TEX_TEMPLATE\n"
+    "            tex_template = _get_vn_tex_template()\n"
     "            use_vn = True\n"
     "    key = (expression, environment, id(tex_template))\n"
     "    cached_svg = _svg_memo.get(key)\n"
@@ -303,6 +309,42 @@ MANIM_RUNTIME_LAUNCHER = (
     "    _SFW.open_movie_pipe = _fast_open_pipe\n"
     "except Exception:\n"
     "    pass\n"
+    "try:\n"
+    "    from manim.renderer.cairo_renderer import CairoRenderer as _CR\n"
+    "    from manim.scene.scene import Scene as _Sc\n"
+    "    _orig_cr_save_static = _CR.save_static_frame_data\n"
+    "    def _fast_cr_save_static(self, scene, static_mobjects):\n"
+    "        if getattr(self, 'skip_animations', False):\n"
+    "            self.static_image = None\n"
+    "            return None\n"
+    "        return _orig_cr_save_static(self, scene, static_mobjects)\n"
+    "    _CR.save_static_frame_data = _fast_cr_save_static\n"
+    "    _orig_cr_render = _CR.render\n"
+    "    def _fast_cr_render(self, scene, time, moving_mobjects=None):\n"
+    "        if getattr(self, 'skip_animations', False):\n"
+    "            return\n"
+    "        return _orig_cr_render(self, scene, time, moving_mobjects)\n"
+    "    _CR.render = _fast_cr_render\n"
+    "    _orig_cr_update_frame = _CR.update_frame\n"
+    "    def _fast_cr_update_frame(self, scene, mobjects=None, include_submobjects=True, ignore_skipping=True, **kwargs):\n"
+    "        if getattr(self, 'skip_animations', False):\n"
+    "            return\n"
+    "        return _orig_cr_update_frame(self, scene, mobjects=mobjects, include_submobjects=include_submobjects, ignore_skipping=ignore_skipping, **kwargs)\n"
+    "    _CR.update_frame = _fast_cr_update_frame\n"
+    "    _orig_play_internal = _Sc.play_internal\n"
+    "    def _fast_play_internal(self, skip_rendering=False):\n"
+    "        if getattr(self.renderer, 'skip_animations', False) and getattr(self, 'stop_condition', None) is None:\n"
+    "            self.duration = self.get_run_time(self.animations)\n"
+    "            self.update_to_time(self.duration)\n"
+    "            for animation in self.animations:\n"
+    "                animation.finish()\n"
+    "                animation.clean_up_from_scene(self)\n"
+    "            self.renderer.static_image = None\n"
+    "            return\n"
+    "        return _orig_play_internal(self, skip_rendering=skip_rendering)\n"
+    "    _Sc.play_internal = _fast_play_internal\n"
+    "except Exception:\n"
+    "    pass\n"
     "from manim.__main__ import main\n"
     "sys.argv = ['manim', *sys.argv[1:]]\n"
     "main()\n"
@@ -311,6 +353,7 @@ MANIM_RUNTIME_LAUNCHER = (
 VIETNAMESE_TEX_LAUNCHER = MANIM_RUNTIME_LAUNCHER
 
 
+@functools.lru_cache(maxsize=4)
 def resolve_manim_python(manim_bin: str) -> str:
     """Locate the Python interpreter associated with the Manim executable."""
     sibling = Path(manim_bin).with_name("python")
@@ -333,6 +376,8 @@ def resolve_manim_python(manim_bin: str) -> str:
 
 def needs_vietnamese_tex(code: str) -> bool:
     """True if any LaTeX-backed Mobject receives a string literal containing non-ASCII characters."""
+    if code.isascii() or not any(cls_name in code for cls_name in TEX_BACKED_CLASSES):
+        return False
     try:
         tree = ast.parse(code)
     except SyntaxError:
@@ -374,6 +419,7 @@ def find_rendered_mp4(media_dir: Path, target_scene: str, fps: int = 30) -> Path
     return first_candidate
 
 
+@functools.lru_cache(maxsize=4)
 def resolve_manim_executable() -> str:
     """Locate the installed Manim CE executable."""
     candidates = [
@@ -388,8 +434,67 @@ def resolve_manim_executable() -> str:
     raise FileNotFoundError("Manim executable not found on system.")
 
 
-def _compute_job_id(code: str, scene_name: str, quality: str) -> str:
+def _canonicalize_code_for_cache(code: str, scene_name: str | None = None) -> str:
+    """Produce a canonical AST source string stripped of comments, whitespace, docstrings, and unrelated Scene classes."""
+    try:
+        tree = ast.parse(code)
+    except SyntaxError:
+        stripped = [
+            ln.split("#", 1)[0].strip()
+            for ln in code.splitlines()
+            if ln.split("#", 1)[0].strip()
+        ]
+        return "\n".join(stripped)
+
+    # Prune other top-level Scene classes not referenced by target scene_name
+    if scene_name:
+        top_classes = {
+            n.name: n for n in tree.body if isinstance(n, ast.ClassDef)
+        }
+        if scene_name in top_classes and len(top_classes) > 1:
+            needed_classes: set[str] = {scene_name}
+            queue = [scene_name]
+            while queue:
+                curr = queue.pop()
+                cls_node = top_classes.get(curr)
+                if not cls_node:
+                    continue
+                for sub in ast.walk(cls_node):
+                    if isinstance(sub, ast.Name) and sub.id in top_classes and sub.id not in needed_classes:
+                        needed_classes.add(sub.id)
+                        queue.append(sub.id)
+            tree.body = [
+                stmt for stmt in tree.body
+                if not (isinstance(stmt, ast.ClassDef) and stmt.name not in needed_classes)
+            ]
+
+    # Strip docstrings from Module, ClassDef, FunctionDef, AsyncFunctionDef
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            if (
+                node.body
+                and isinstance(node.body[0], ast.Expr)
+                and isinstance(node.body[0].value, ast.Constant)
+                and isinstance(node.body[0].value.value, str)
+            ):
+                node.body.pop(0)
+                if not node.body and not isinstance(node, ast.Module):
+                    node.body.append(ast.Pass())
+
+    try:
+        return ast.unparse(tree)
+    except Exception:
+        return code
+
+
+def _compute_legacy_job_id(code: str, scene_name: str, quality: str) -> str:
     payload = f"v2_1080p::{quality}::{scene_name}::{code}".encode("utf-8")
+    return hashlib.sha256(payload).hexdigest()[:16]
+
+
+def _compute_job_id(code: str, scene_name: str, quality: str) -> str:
+    canonical = _canonicalize_code_for_cache(code, scene_name=scene_name)
+    payload = f"v2_1080p::{quality}::{scene_name}::{canonical}".encode("utf-8")
     return hashlib.sha256(payload).hexdigest()[:16]
 
 
@@ -505,6 +610,10 @@ def compile_and_render(
     target_scene = result.scene_name
     effective_code = result.lowered_code or code
     job_id = _compute_job_id(effective_code, target_scene, quality_key)
+    if not (ARTIFACTS_DIR / job_id / f"{target_scene}.mp4").is_file():
+        legacy_id = _compute_legacy_job_id(effective_code, target_scene, quality_key)
+        if (ARTIFACTS_DIR / legacy_id / f"{target_scene}.mp4").is_file():
+            job_id = legacy_id
     result.job_id = job_id
 
     job_dir = ARTIFACTS_DIR / job_id
@@ -520,8 +629,11 @@ def compile_and_render(
         result.status = "compiled"
         result.video_url = f"/api/artifacts/{job_id}/{target_scene}.mp4"
         result.source_code_url = f"/api/artifacts/{job_id}/{target_scene}.py"
-        if not output_py.is_file():
-            output_py.write_text(code, encoding="utf-8")
+        try:
+            if not output_py.is_file() or output_py.read_text(encoding="utf-8") != code:
+                output_py.write_text(code, encoding="utf-8")
+        except Exception:
+            pass
         if runtime_diag_file.is_file():
             try:
                 saved_diags = json.loads(runtime_diag_file.read_text(encoding="utf-8"))
@@ -608,16 +720,15 @@ def compile_and_render(
         media_dir = tmp_dir / "media"
         media_dir.mkdir(parents=True, exist_ok=True)
         has_tex = any(cls_name in effective_code for cls_name in TEX_BACKED_CLASSES)
+        has_text = has_tex or any(
+            kw in effective_code for kw in ("Text(", "MarkupText(", "Code(", "Paragraph(")
+        )
         try:
-            if has_tex:
-                (SHARED_TEX_CACHE_DIR / "Tex").mkdir(parents=True, exist_ok=True)
-                (SHARED_TEX_CACHE_DIR / "texts").mkdir(parents=True, exist_ok=True)
-                if not (media_dir / "Tex").exists():
-                    (media_dir / "Tex").symlink_to(SHARED_TEX_CACHE_DIR / "Tex", target_is_directory=True)
-                if not (media_dir / "texts").exists():
-                    (media_dir / "texts").symlink_to(SHARED_TEX_CACHE_DIR / "texts", target_is_directory=True)
+            if has_tex and not (media_dir / "Tex").exists():
+                (media_dir / "Tex").symlink_to(SHARED_TEX_CACHE_DIR / "Tex", target_is_directory=True)
+            if has_text and not (media_dir / "texts").exists():
+                (media_dir / "texts").symlink_to(SHARED_TEX_CACHE_DIR / "texts", target_is_directory=True)
             shared_partial_dir = SHARED_VIDEOS_CACHE_DIR / "partial_movie_files"
-            shared_partial_dir.mkdir(parents=True, exist_ok=True)
             fps_dir = f"1080p{preset.get('fps', 30)}"
             partial_target = media_dir / "videos" / "scene_unit" / fps_dir / "partial_movie_files"
             partial_target.parent.mkdir(parents=True, exist_ok=True)
@@ -633,7 +744,7 @@ def compile_and_render(
         mamba_bin = str(Path.home() / ".local" / "share" / "mamba" / "envs" / "manim" / "bin")
         local_bin = str(Path.home() / ".local" / "bin")
         env["PATH"] = f"{tinytex_bin}:{mamba_bin}:{local_bin}:{env.get('PATH', '/usr/bin:/bin')}"
-        if needs_vietnamese_tex(effective_code):
+        if has_tex and needs_vietnamese_tex(effective_code):
             env["MANIM_VIETNAMESE_TEX"] = "1"
 
         manim_python = resolve_manim_python(manim_bin)
@@ -910,6 +1021,10 @@ def start_async_compile_job(
     target_scene = static_res.scene_name
     effective_code = static_res.lowered_code or code
     job_id = _compute_job_id(effective_code, target_scene, quality_key)
+    if not (ARTIFACTS_DIR / job_id / f"{target_scene}.mp4").is_file():
+        legacy_id = _compute_legacy_job_id(effective_code, target_scene, quality_key)
+        if (ARTIFACTS_DIR / legacy_id / f"{target_scene}.mp4").is_file():
+            job_id = legacy_id
     output_mp4 = ARTIFACTS_DIR / job_id / f"{target_scene}.mp4"
 
     # Instant Cache Hit: return compiled MP4 immediately without spawning a thread

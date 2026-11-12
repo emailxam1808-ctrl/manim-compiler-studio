@@ -12,6 +12,7 @@ from urllib.request import Request, urlopen
 from compiler import (
     MANIM_TEMPLATES,
     SAVED_ANIMATIONS_DIR,
+    _canonicalize_code_for_cache,
     analyze_manim_source,
     auto_fix_manim_source,
     compile_and_render,
@@ -22,6 +23,7 @@ from compiler.analyzer import _LatexFallbackTransformer, has_system_latex
 from compiler.renderer import (
     ARTIFACTS_DIR,
     COMMON_ENCODER_CLI_ARGS,
+    MANIM_RUNTIME_LAUNCHER,
     QUALITY_PRESETS,
     SHARED_VIDEOS_CACHE_DIR,
     needs_vietnamese_tex,
@@ -977,6 +979,85 @@ class SpeedBenchmarkScene(Scene):
         app_js = (PROJECT_ROOT / "web" / "app.js").read_text(encoding="utf-8")
         self.assertIn('"playground.title": "Ghét Manim Nhưng phải học"', app_js)
         self.assertIn('"playground.subtitle": "Author: Hoang Tran-hoangftran1808@gmail.com"', app_js)
+
+    def test_happy_path_canonical_ast_cache_ignores_comments_whitespace_and_docstrings(self) -> None:
+        """Verify _canonicalize_code_for_cache strips comments, blank lines, docstrings, and unused Scenes so non-functional edits hit cache in 0.00s."""
+        base_code = """from manim import *
+
+class CanonicalCacheScene(Scene):
+    def construct(self):
+        c = Circle(color=TEAL, radius=1.2)
+        self.play(Create(c), run_time=0.4)
+        self.wait(0.2)
+"""
+        edited_non_functional = '''"""Module docstring that does not affect rendering."""
+from manim import *
+
+# Extra top-level comment and blank lines below
+
+
+class UnusedTrialScene(Scene):
+    """This scene is not selected and should not invalidate CanonicalCacheScene."""
+    def construct(self):
+        self.play(Create(Square(color=RED)))
+
+
+class CanonicalCacheScene(Scene):
+    """Docstring inside target scene."""
+    def construct(self):
+        """Docstring inside construct."""
+        # Comment before circle creation
+        c = Circle( color = TEAL , radius = 1.2 )   # inline comment
+        self.play(Create(c), run_time=0.4)
+
+        # Another comment
+        self.wait(0.2)
+'''
+        canon_base = _canonicalize_code_for_cache(base_code, "CanonicalCacheScene")
+        canon_edited = _canonicalize_code_for_cache(edited_non_functional, "CanonicalCacheScene")
+        self.assertEqual(canon_base, canon_edited)
+
+        # Meaningful change (radius changed from 1.2 to 2.0) MUST produce a different canonical string
+        meaningful_change = base_code.replace("radius=1.2", "radius=2.0")
+        self.assertNotEqual(canon_base, _canonicalize_code_for_cache(meaningful_change, "CanonicalCacheScene"))
+
+        # End-to-end compile_and_render: first render creates artifact, second with non-functional edits hits cache in 0.0ms
+        res1 = compile_and_render(base_code, scene_name="CanonicalCacheScene", quality="low")
+        self.assertTrue(res1.ok)
+        self.assertIsNotNone(res1.video_url)
+
+        res2 = compile_and_render(edited_non_functional, scene_name="CanonicalCacheScene", quality="low")
+        self.assertTrue(res2.ok)
+        self.assertTrue(res2.cache_hit, "Expected 100% cache hit on comment/docstring/unused-scene edits!")
+        self.assertEqual(res1.job_id, res2.job_id)
+        self.assertEqual(res1.video_url, res2.video_url)
+
+    def test_happy_path_tab_close_autosave_and_skip_animations_fast_forward(self) -> None:
+        """Verify beforeunload/pagehide/localStorage auto-save in web/app.js and CairoRenderer skip_animations fast-forward in compiler/renderer.py."""
+        index_html = (PROJECT_ROOT / "web" / "index.html").read_text(encoding="utf-8")
+        self.assertIn('id="autosaveStatusText"', index_html)
+        self.assertIn("Đã lưu tự động", index_html)
+
+        app_js = (PROJECT_ROOT / "web" / "app.js").read_text(encoding="utf-8")
+        # Verify storage keys and lifecycle hooks before tab close
+        self.assertIn('const STORAGE_KEY = "manim_studio_workspace_v1"', app_js)
+        self.assertIn('const RAW_CODE_STORAGE_KEY = "manim_studio_autosave_code"', app_js)
+        self.assertIn("function saveWorkspaceToStorage()", app_js)
+        self.assertIn("function loadWorkspaceFromStorage()", app_js)
+        self.assertIn('window.addEventListener("beforeunload"', app_js)
+        self.assertIn('window.addEventListener("pagehide"', app_js)
+        self.assertIn('document.addEventListener("visibilitychange"', app_js)
+        self.assertIn("window.localStorage.setItem(STORAGE_KEY", app_js)
+        self.assertIn("window.localStorage.setItem(RAW_CODE_STORAGE_KEY", app_js)
+        self.assertIn("isSingleLineCommentOnlyEdit", app_js)
+        self.assertIn("normalizeCodeClient", app_js)
+
+        # Verify CairoRenderer & Scene.play_internal skip_animations fast-forward patch in MANIM_RUNTIME_LAUNCHER
+        self.assertIn("_CR.save_static_frame_data = _fast_cr_save_static", MANIM_RUNTIME_LAUNCHER)
+        self.assertIn("_CR.render = _fast_cr_render", MANIM_RUNTIME_LAUNCHER)
+        self.assertIn("_CR.update_frame = _fast_cr_update_frame", MANIM_RUNTIME_LAUNCHER)
+        self.assertIn("_Sc.play_internal = _fast_play_internal", MANIM_RUNTIME_LAUNCHER)
+        self.assertIn("self.update_to_time(self.duration)", MANIM_RUNTIME_LAUNCHER)
 
 
 if __name__ == "__main__":

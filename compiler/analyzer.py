@@ -1836,17 +1836,18 @@ def analyze_manim_source(
             except Exception:
                 pass
 
-        # 3.1 Transpile legacy ManimGL symbols to modern Manim Community
-        try:
-            legacy_transformer = _LegacyManimGLTransformer()
-            cur_tree = ast.parse(lowered_code)
-            transpiled_tree = legacy_transformer.visit(cur_tree)
-            ast.fix_missing_locations(transpiled_tree)
-            if legacy_transformer.transpiled_nodes:
-                lowered_code = ast.unparse(transpiled_tree)
-                tree = ast.parse(lowered_code)
-        except Exception:
-            pass
+        # 3.1 Transpile legacy ManimGL symbols to modern Manim Community (only when legacy symbols exist)
+        if any(leg != mod and leg in lowered_code for leg, (mod, _) in LEGACY_MANIMGL_REPLACEMENTS.items()):
+            try:
+                legacy_transformer = _LegacyManimGLTransformer()
+                cur_tree = ast.parse(lowered_code)
+                transpiled_tree = legacy_transformer.visit(cur_tree)
+                ast.fix_missing_locations(transpiled_tree)
+                if legacy_transformer.transpiled_nodes:
+                    lowered_code = ast.unparse(transpiled_tree)
+                    tree = ast.parse(lowered_code)
+            except Exception:
+                pass
 
         # 3.2 Bind CSS color aliases if present
         lowered_code, color_reports = _inject_css_color_aliases(lowered_code, tree)

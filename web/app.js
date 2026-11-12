@@ -106,6 +106,9 @@
     },
   };
 
+  const STORAGE_KEY = "manim_studio_workspace_v1";
+  const RAW_CODE_STORAGE_KEY = "manim_studio_autosave_code";
+
   const state = {
     locale: "vi",
     activeView: "playground",
@@ -123,6 +126,12 @@
     activeHighlightLines: new Set(),
     isCompiling: false,
     checkDebounceTimer: null,
+    checkAbortController: null,
+    lastCodeValue: "",
+    lastRenderedCode: "",
+    lastRenderedScene: "",
+    lastRenderedQuality: "",
+    lastRenderedResult: null,
     generatedCreatorItem: null,
   };
 
@@ -166,6 +175,7 @@
     codeEditor: document.getElementById("codeEditor"),
     cursorPosText: document.getElementById("cursorPosText"),
     astQuickStats: document.getElementById("astQuickStats"),
+    autosaveStatusText: document.getElementById("autosaveStatusText"),
     formulaBadge: document.getElementById("formulaBadge"),
     chkFollowPlayback: document.getElementById("chkFollowPlayback"),
     btnCheckAst: document.getElementById("btnCheckAst"),
@@ -747,11 +757,129 @@
     renderLineGutter();
   }
 
+  function normalizeCodeClient(code) {
+    return String(code || "")
+      .split("\n")
+      .map((line) => {
+        const trimmed = line.trim();
+        if (!trimmed || trimmed.startsWith("#")) return "";
+        return line.replace(/\s+$/, "");
+      })
+      .filter((line) => line.length > 0)
+      .join("\n");
+  }
+
+  function isSingleLineCommentOnlyEdit(prevCode, nextCode) {
+    if (prevCode === nextCode) return true;
+    const prevLines = String(prevCode || "").split("\n");
+    const nextLines = String(nextCode || "").split("\n");
+    if (prevLines.length !== nextLines.length) return false;
+    let diffLines = 0;
+    for (let i = 0; i < prevLines.length; i++) {
+      if (prevLines[i] === nextLines[i]) continue;
+      diffLines++;
+      if (diffLines > 1) return false;
+      const prevTrim = prevLines[i].trim();
+      const nextTrim = nextLines[i].trim();
+      if (prevTrim.startsWith("#") && nextTrim.startsWith("#")) {
+        continue;
+      }
+      const stripInlineComment = (ln) => {
+        const idx = ln.indexOf("#");
+        return idx >= 0 ? ln.slice(0, idx).trimEnd() : ln.trimEnd();
+      };
+      const pHash = prevLines[i].indexOf("#");
+      const nHash = nextLines[i].indexOf("#");
+      if (pHash >= 0 && nHash >= 0 && stripInlineComment(prevLines[i]) === stripInlineComment(nextLines[i])) {
+        continue;
+      }
+      return false;
+    }
+    return diffLines === 1;
+  }
+
+  function saveWorkspaceToStorage() {
+    try {
+      if (!el.codeEditor) return;
+      const code = el.codeEditor.value || "";
+      window.localStorage.setItem(RAW_CODE_STORAGE_KEY, code);
+      const payload = {
+        version: 1,
+        code,
+        selectedScene: state.selectedScene || el.sceneSelect?.value || "",
+        quality: state.quality || "low",
+        currentTemplateId: state.currentTemplateId || el.templateSelect?.value || "",
+        formulaBadge: el.formulaBadge?.textContent || "",
+        cursorStart: el.codeEditor.selectionStart || 0,
+        cursorEnd: el.codeEditor.selectionEnd || 0,
+        lastRenderedCode: state.lastRenderedCode || "",
+        lastRenderedScene: state.lastRenderedScene || "",
+        lastRenderedQuality: state.lastRenderedQuality || "",
+        lastRenderedResult: state.lastRenderedResult || null,
+        savedAt: Date.now(),
+      };
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+      if (el.autosaveStatusText) {
+        const timeStr = new Date().toLocaleTimeString([], {
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit",
+        });
+        el.autosaveStatusText.textContent =
+          state.locale === "en" ? `Auto-saved (${timeStr})` : `Đã lưu tự động (${timeStr})`;
+      }
+    } catch (err) {
+      // Ignore storage quota errors in private mode
+    }
+  }
+
+  function loadWorkspaceFromStorage() {
+    try {
+      const rawJson = window.localStorage.getItem(STORAGE_KEY);
+      if (rawJson) {
+        const parsed = JSON.parse(rawJson);
+        if (parsed && typeof parsed.code === "string" && parsed.code.trim().length > 0) {
+          return parsed;
+        }
+      }
+      const rawCode = window.localStorage.getItem(RAW_CODE_STORAGE_KEY);
+      if (typeof rawCode === "string" && rawCode.trim().length > 0) {
+        return {
+          version: 1,
+          code: rawCode,
+          selectedScene: "",
+          quality: state.quality || "low",
+          currentTemplateId: state.currentTemplateId || "",
+          formulaBadge: "",
+          cursorStart: 0,
+          cursorEnd: 0,
+          lastRenderedCode: "",
+          lastRenderedScene: "",
+          lastRenderedQuality: "",
+          lastRenderedResult: null,
+          savedAt: Date.now(),
+        };
+      }
+    } catch (err) {
+      // Ignore storage read errors
+    }
+    return null;
+  }
+
   async function runAstCheck() {
+    if (state.checkAbortController) {
+      try {
+        state.checkAbortController.abort();
+      } catch {}
+    }
+    const controller = new AbortController();
+    state.checkAbortController = controller;
+
     try {
       const resp = await fetch("/api/compile/check", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
         body: JSON.stringify({
           code: el.codeEditor.value,
           scene_name: el.sceneSelect.value || null,
@@ -762,19 +890,69 @@
       applyCompilerResponse(data, false);
       return data;
     } catch (err) {
+      if (err && err.name === "AbortError") {
+        return null;
+      }
       console.error("AST Check failed:", err);
       return null;
+    } finally {
+      if (state.checkAbortController === controller) {
+        state.checkAbortController = null;
+      }
     }
   }
 
   async function runFullCompileAndRender() {
     if (state.isCompiling) return;
-    state.isCompiling = true;
 
-    if (state.astDebounceTimer) {
-      clearTimeout(state.astDebounceTimer);
-      state.astDebounceTimer = null;
+    if (state.checkDebounceTimer) {
+      clearTimeout(state.checkDebounceTimer);
+      state.checkDebounceTimer = null;
     }
+    if (state.checkAbortController) {
+      try {
+        state.checkAbortController.abort();
+      } catch {}
+      state.checkAbortController = null;
+    }
+
+    saveWorkspaceToStorage();
+
+    const currentCode = el.codeEditor.value || "";
+    const currentScene = el.sceneSelect.value || "";
+    const currentQuality = state.quality || "low";
+
+    // Skip redundant network render when code only differs by comments/blank lines and video is already loaded
+    if (
+      state.lastRenderedResult &&
+      state.lastRenderedResult.ok &&
+      state.lastRenderedResult.video_url &&
+      state.lastRenderedScene === currentScene &&
+      state.lastRenderedQuality === currentQuality &&
+      normalizeCodeClient(currentCode) === normalizeCodeClient(state.lastRenderedCode) &&
+      el.manimVideo &&
+      el.manimVideo.src
+    ) {
+      if (window.innerWidth < 1024) {
+        switchMobileTab("preview");
+      }
+      const cachedRes = {
+        ...state.lastRenderedResult,
+        cache_hit: true,
+        total_duration_ms: 0.0,
+      };
+      applyCompilerResponse(cachedRes, true);
+      el.videoEmptyState.classList.add("hidden");
+      el.videoErrorOverlay.classList.add("hidden");
+      el.videoRenderingOverlay.classList.add("hidden");
+      const fpsLabel = state.quality === "high" ? "60fps" : "30fps";
+      el.renderStatusBadge.textContent = `1080p Full HD · ${fpsLabel} · Cache ⚡ (0.0s)`;
+      el.manimVideo.currentTime = 0;
+      el.manimVideo.play().catch(() => {});
+      return;
+    }
+
+    state.isCompiling = true;
 
     // On mobile screens, switch automatically to Preview tab just like AnimG
     if (window.innerWidth < 1024) {
@@ -794,9 +972,9 @@
     }
 
     const requestBody = {
-      code: el.codeEditor.value,
-      scene_name: el.sceneSelect.value || null,
-      quality: state.quality,
+      code: currentCode,
+      scene_name: currentScene || null,
+      quality: currentQuality,
     };
 
     try {
@@ -876,6 +1054,12 @@
       el.videoRenderingOverlay.classList.add("hidden");
 
       if (data.ok && data.video_url) {
+        state.lastRenderedCode = currentCode;
+        state.lastRenderedScene = currentScene;
+        state.lastRenderedQuality = currentQuality;
+        state.lastRenderedResult = data;
+        saveWorkspaceToStorage();
+
         const cacheBustedUrl = `${data.video_url}?v=${Date.now()}`;
         el.manimVideo.src = cacheBustedUrl;
         el.manimVideo.load();
@@ -947,9 +1131,10 @@
       const data = await resp.json();
       if (data.fixed_code && data.fixed_code !== el.codeEditor.value) {
         el.codeEditor.value = data.fixed_code;
+        state.lastCodeValue = data.fixed_code;
+        saveWorkspaceToStorage();
       }
       el.videoErrorOverlay.classList.add("hidden");
-      await runAstCheck();
       await runFullCompileAndRender();
     } catch (err) {
       console.error("Auto-fix failed:", err);
@@ -1043,8 +1228,9 @@
           const item = state.savedAnimations[Number(btn.getAttribute("data-saved-idx"))];
           if (!item) return;
           el.codeEditor.value = item.code || el.codeEditor.value;
+          state.lastCodeValue = el.codeEditor.value;
+          saveWorkspaceToStorage();
           switchView("playground");
-          await runAstCheck();
           await runFullCompileAndRender();
         });
       });
@@ -1090,11 +1276,14 @@
         const tplId = btn.getAttribute("data-tpl-id");
         const tpl = state.templates.find((item) => item.id === tplId);
         if (!tpl) return;
+        state.currentTemplateId = tpl.id;
+        state.selectedScene = "";
         el.templateSelect.value = tpl.id;
         el.codeEditor.value = tpl.code;
+        state.lastCodeValue = tpl.code;
         el.formulaBadge.textContent = tpl.formula || tpl.category;
+        saveWorkspaceToStorage();
         switchView("playground");
-        await runAstCheck();
         await runFullCompileAndRender();
       });
     });
@@ -1166,6 +1355,19 @@
   }
 
   async function init() {
+    // Guarantee saving source code and workspace state before user closes or hides the tab
+    window.addEventListener("beforeunload", () => {
+      saveWorkspaceToStorage();
+    });
+    window.addEventListener("pagehide", () => {
+      saveWorkspaceToStorage();
+    });
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden") {
+        saveWorkspaceToStorage();
+      }
+    });
+
     // Navigation Events
     el.brandHomeLink.addEventListener("click", (e) => {
       e.preventDefault();
@@ -1232,11 +1434,22 @@
     });
 
     el.codeEditor.addEventListener("input", () => {
-      const quickScene = detectSceneFromRegex(el.codeEditor.value);
+      const nextCode = el.codeEditor.value;
+      const prevCode = state.lastCodeValue;
+      state.lastCodeValue = nextCode;
+      saveWorkspaceToStorage();
+
+      const quickScene = detectSceneFromRegex(nextCode);
       el.sceneHeaderTitle.textContent = quickScene || t("playground.noSceneDetected");
       renderLineGutter();
       updateCursorStatus();
       clearTimeout(state.checkDebounceTimer);
+
+      // Skip network AST check if user is only editing inside a single-line # comment
+      if (isSingleLineCommentOnlyEdit(prevCode, nextCode)) {
+        return;
+      }
+
       state.checkDebounceTimer = setTimeout(() => {
         runAstCheck();
       }, 300);
@@ -1258,6 +1471,8 @@
         const val = el.codeEditor.value;
         el.codeEditor.value = val.substring(0, start) + "    " + val.substring(end);
         el.codeEditor.selectionStart = el.codeEditor.selectionEnd = start + 4;
+        state.lastCodeValue = el.codeEditor.value;
+        saveWorkspaceToStorage();
         renderLineGutter();
         updateCursorStatus();
       }
@@ -1267,6 +1482,7 @@
       btn.addEventListener("click", () => {
         state.quality = btn.getAttribute("data-quality") || "high";
         el.qualityBtns.forEach((b) => b.classList.toggle("active", b === btn));
+        saveWorkspaceToStorage();
       });
     });
 
@@ -1277,15 +1493,17 @@
       state.currentTemplateId = tpl.id;
       state.selectedScene = "";
       el.codeEditor.value = tpl.code;
+      state.lastCodeValue = tpl.code;
       el.formulaBadge.textContent = tpl.formula || tpl.category;
+      saveWorkspaceToStorage();
       renderLineGutter();
       updateCursorStatus();
-      await runAstCheck();
       await runFullCompileAndRender();
     });
 
     el.sceneSelect.addEventListener("change", () => {
       state.selectedScene = el.sceneSelect.value;
+      saveWorkspaceToStorage();
       runAstCheck();
     });
 
@@ -1348,16 +1566,17 @@
     el.btnApproveAndOpenPlayground.addEventListener("click", async () => {
       if (!state.generatedCreatorItem) return;
       el.codeEditor.value = state.generatedCreatorItem.code;
+      state.lastCodeValue = el.codeEditor.value;
       el.formulaBadge.textContent = state.generatedCreatorItem.formula || "";
+      saveWorkspaceToStorage();
       switchView("playground");
-      await runAstCheck();
       await runFullCompileAndRender();
     });
 
     el.librarySubjectFilter?.addEventListener("change", renderLibraryCatalog);
     el.libraryAudienceFilter?.addEventListener("change", renderLibraryCatalog);
 
-    // Initial Data Fetch & Pre-loaded 1080p Render
+    // Initial Data Fetch & Workspace Restore
     try {
       const [healthResp, tplResp] = await Promise.all([
         fetch("/api/health"),
@@ -1378,19 +1597,93 @@
         )
         .join("");
 
+      const savedWorkspace = loadWorkspaceFromStorage();
       const initialTpl = state.templates[0];
-      if (initialTpl) {
+
+      if (savedWorkspace && typeof savedWorkspace.code === "string" && savedWorkspace.code.trim().length > 0) {
+        state.quality = savedWorkspace.quality || "low";
+        el.qualityBtns.forEach((b) =>
+          b.classList.toggle("active", b.getAttribute("data-quality") === state.quality)
+        );
+        if (savedWorkspace.currentTemplateId && state.templates.some((t) => t.id === savedWorkspace.currentTemplateId)) {
+          state.currentTemplateId = savedWorkspace.currentTemplateId;
+          el.templateSelect.value = savedWorkspace.currentTemplateId;
+        } else if (initialTpl) {
+          el.templateSelect.value = initialTpl.id;
+        }
+        state.selectedScene = savedWorkspace.selectedScene || "";
+        el.codeEditor.value = savedWorkspace.code;
+        state.lastCodeValue = savedWorkspace.code;
+        if (savedWorkspace.formulaBadge) {
+          el.formulaBadge.textContent = savedWorkspace.formulaBadge;
+        } else if (initialTpl) {
+          el.formulaBadge.textContent = initialTpl.formula || initialTpl.category;
+        }
+        if (typeof savedWorkspace.cursorStart === "number") {
+          try {
+            el.codeEditor.setSelectionRange(
+              savedWorkspace.cursorStart,
+              savedWorkspace.cursorEnd ?? savedWorkspace.cursorStart
+            );
+          } catch {}
+        }
+        if (el.autosaveStatusText) {
+          el.autosaveStatusText.textContent =
+            state.locale === "en" ? "Restored from last session" : "Đã khôi phục mã trước khi đóng Tab";
+        }
+      } else if (initialTpl) {
         el.templateSelect.value = initialTpl.id;
         el.codeEditor.value = initialTpl.code;
+        state.lastCodeValue = initialTpl.code;
         el.formulaBadge.textContent = initialTpl.formula || initialTpl.category;
+        saveWorkspaceToStorage();
       }
 
       applyLocale();
       renderLineGutter();
       updateCursorStatus();
       renderLibraryCatalog();
-      await runAstCheck();
-      await runFullCompileAndRender();
+
+      if (
+        savedWorkspace &&
+        savedWorkspace.lastRenderedResult &&
+        savedWorkspace.lastRenderedResult.ok &&
+        savedWorkspace.lastRenderedResult.video_url
+      ) {
+        state.lastRenderedCode = savedWorkspace.lastRenderedCode || savedWorkspace.code;
+        state.lastRenderedScene = savedWorkspace.lastRenderedScene || "";
+        state.lastRenderedQuality = savedWorkspace.lastRenderedQuality || state.quality;
+        state.lastRenderedResult = savedWorkspace.lastRenderedResult;
+
+        const restoredData = savedWorkspace.lastRenderedResult;
+        applyCompilerResponse(restoredData, true);
+        el.videoEmptyState.classList.add("hidden");
+        el.videoErrorOverlay.classList.add("hidden");
+        el.videoRenderingOverlay.classList.add("hidden");
+        el.manimVideo.src = restoredData.video_url;
+        el.manimVideo.load();
+        const fpsLabel = state.quality === "high" ? "60fps" : "30fps";
+        el.renderStatusBadge.textContent = `1080p Full HD · ${fpsLabel} · Đã khôi phục`;
+        el.btnDownloadMp4.href = restoredData.video_url;
+        el.btnDownloadMp4.download = `${restoredData.scene_name || "manim"}_1080p.mp4`;
+        el.btnDownloadMp4.classList.remove("disabled-link");
+        el.btnCapturePng.disabled = false;
+
+        Promise.all([refreshJobsHistory(), refreshSavedAnimations()]);
+        if (normalizeCodeClient(savedWorkspace.code) !== normalizeCodeClient(state.lastRenderedCode)) {
+          await runAstCheck();
+        }
+      } else if (
+        savedWorkspace &&
+        initialTpl &&
+        normalizeCodeClient(savedWorkspace.code) !== normalizeCodeClient(initialTpl.code)
+      ) {
+        // User had unrendered custom draft before closing tab: check AST without forcing an unrequested full video render
+        Promise.all([refreshJobsHistory(), refreshSavedAnimations()]);
+        await runAstCheck();
+      } else {
+        await runFullCompileAndRender();
+      }
     } catch (err) {
       console.error("Initialization error:", err);
     }

@@ -11,6 +11,7 @@ from .diagnostics import (
 )
 from .renderer import (
     SAVED_ANIMATIONS_DIR,
+    _canonicalize_code_for_cache,
     compile_and_render,
     find_rendered_mp4,
     get_async_compile_job_status,
@@ -27,6 +28,7 @@ __all__ = [
     "SymbolEntry",
     "TimelineBeat",
     "SAVED_ANIMATIONS_DIR",
+    "_canonicalize_code_for_cache",
     "analyze_manim_source",
     "auto_fix_manim_source",
     "compile_and_render",
