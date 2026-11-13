@@ -53,9 +53,10 @@ def _run_manim_subprocess(
     cmd: list[str],
     cwd: str,
     env: dict[str, str],
-    timeout_sec: int,
+    timeout_sec: int | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    """Run Manim under a concurrency limiter so parallel requests cannot thrash CPU/RAM."""
+    """Run Manim under a concurrency limiter; None or <= 0 waits indefinitely until render completes."""
+    wait_timeout: int | None = int(timeout_sec) if (timeout_sec is not None and timeout_sec > 0) else None
     with _RENDER_SEMAPHORE:
         proc = subprocess.Popen(
             cmd,
@@ -67,7 +68,7 @@ def _run_manim_subprocess(
             start_new_session=(os.name != "nt"),
         )
         try:
-            stdout, stderr = proc.communicate(timeout=timeout_sec)
+            stdout, stderr = proc.communicate(timeout=wait_timeout)
         except subprocess.TimeoutExpired:
             _terminate_process_group(proc)
             try:
@@ -639,7 +640,7 @@ def compile_and_render(
     code: str,
     scene_name: str | None = None,
     quality: str = "high",
-    timeout_sec: int = 180,
+    timeout_sec: int | None = None,
     precomputed_analysis: CompilationResult | None = None,
 ) -> CompilationResult:
     """Execute the full 5-phase Manim compilation pipeline and produce a 1080p MP4 artifact."""
@@ -824,10 +825,9 @@ def compile_and_render(
             target_scene,
         ]
 
-        # Dynamic timeout: scale with estimated scene duration and FPS to allow rendering long/complex animations
+        # No hard timeout by default: wait indefinitely until Manim finishes rendering (unless caller sets positive timeout_sec)
         est_sec = max(1.0, result.estimated_video_seconds or 10.0)
-        fps_factor = 25 if preset.get("fps", 30) >= 60 else 15
-        effective_timeout = max(300, int(est_sec * fps_factor), timeout_sec)
+        effective_timeout: int | None = int(timeout_sec) if (timeout_sec is not None and timeout_sec > 0) else None
 
         try:
             proc = _run_manim_subprocess(
@@ -843,11 +843,11 @@ def compile_and_render(
             result.diagnostics.append(
                 _make_diagnostic(
                     "MC012",
-                    f"Manim 1080p rendering exceeded timeout of {effective_timeout}s for ~{est_sec:.1f}s animation.",
+                    f"Manim 1080p rendering exceeded explicit timeout of {effective_timeout}s for ~{est_sec:.1f}s animation.",
                     lines=code.splitlines(),
                     line=1,
                     column=1,
-                    suggestion="Switch to preset '1080p · 30 FPS (Nhanh)' for faster rendering or reduce scene run_time.",
+                    suggestion="Leave timeout_sec unset/None for unlimited rendering time.",
                 )
             )
             result.stages.append(
@@ -856,7 +856,7 @@ def compile_and_render(
                     name=f"Phase 4 · Manim CE 1080p ({preset['label']})",
                     status="failed",
                     duration_ms=round(p4_ms, 2),
-                    detail=f"Timed out after {timeout_sec}s.",
+                    detail=f"Timed out after {effective_timeout}s.",
                 )
             )
             result.total_duration_ms = (time.perf_counter() - t0) * 1000.0
@@ -1047,7 +1047,7 @@ def start_async_compile_job(
     code: str,
     scene_name: str | None = None,
     quality: str = "low",
-    timeout_sec: int = 180,
+    timeout_sec: int | None = None,
 ) -> dict[str, Any]:
     """Start an asynchronous Manim compilation & 1080p render job or return cached/instant results."""
     t0 = time.perf_counter()

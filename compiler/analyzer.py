@@ -1628,15 +1628,15 @@ def analyze_manim_source(
                                     if kw.arg == "run_time":
                                         val = _extract_numeric_value(kw.value)
                                         if val is not None:
-                                            if val <= 0 or val > 300:
+                                            if val <= 0:
                                                 diagnostics.append(
                                                     _make_diagnostic(
                                                         "MC008",
-                                                        f"Invalid `run_time={val}` in `self.play()`. Duration must be in (0, 300] seconds.",
+                                                        f"Invalid `run_time={val}` in `self.play()`. Duration must be > 0 seconds.",
                                                         lines=lines,
                                                         line=kw.lineno if hasattr(kw, "lineno") else st.lineno,
                                                         column=(getattr(kw, "col_offset", st.col_offset) or 0) + 1,
-                                                        suggestion="Set `run_time` to a positive value between 0.1 and 60.0.",
+                                                        suggestion="Set `run_time` to a positive value (> 0).",
                                                         fixable=True,
                                                     )
                                                 )
@@ -1677,11 +1677,11 @@ def analyze_manim_source(
                                 if call.args:
                                     val = _extract_numeric_value(call.args[0])
                                     if val is not None:
-                                        if val <= 0 or val > 300:
+                                        if val <= 0:
                                             diagnostics.append(
                                                 _make_diagnostic(
                                                     "MC008",
-                                                    f"Invalid wait duration `{val}` in `self.wait()`. Duration must be in (0, 300] seconds.",
+                                                    f"Invalid wait duration `{val}` in `self.wait()`. Duration must be > 0 seconds.",
                                                     lines=lines,
                                                     line=st.lineno,
                                                     column=st.col_offset + 1,
@@ -1757,7 +1757,7 @@ def analyze_manim_source(
                                 for kw in call.keywords:
                                     if kw.arg == "run_time":
                                         val = _extract_numeric_value(kw.value)
-                                        if val and 0 < val <= 300:
+                                        if val and val > 0:
                                             cam_dur = val
                                 beat_index += 1
                                 start_t = round(current_time, 2)
@@ -1985,7 +1985,7 @@ def auto_fix_manim_source(code: str) -> dict[str, Any]:
     if re.search(r"run_time\s*=\s*-?\d+(?:\.\d+)?", fixed):
         def _fix_rt(m: re.Match[str]) -> str:
             val = float(m.group(1))
-            if val <= 0 or val > 60:
+            if val <= 0:
                 applied_fixes.append(f"Normalized invalid `run_time={val}` to `run_time=1.5` (MC008).")
                 return "run_time=1.5"
             return m.group(0)
@@ -1994,7 +1994,7 @@ def auto_fix_manim_source(code: str) -> dict[str, Any]:
     if re.search(r"self\.wait\s*\(\s*(-?\d+(?:\.\d+)?)\s*\)", fixed):
         def _fix_wait(m: re.Match[str]) -> str:
             val = float(m.group(1))
-            if val <= 0 or val > 60:
+            if val <= 0:
                 applied_fixes.append(f"Normalized invalid `self.wait({val})` to `self.wait(1.0)` (MC008).")
                 return "self.wait(1.0)"
             return m.group(0)

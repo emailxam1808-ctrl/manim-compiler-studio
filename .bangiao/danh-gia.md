@@ -1,19 +1,15 @@
 # Biên Bản Rà Soát & Ký Duyệt (Stage 4: Reviewer)
 
 ## Phạm Vi Kiểm Tra
-- `git diff --stat compiler/ server.py web/ tests/`:
-  - `compiler/renderer.py` (+71/-... dòng): Giới hạn đồng thời `_RENDER_CONCURRENCY` + `_RENDER_SEMAPHORE` (`threading.BoundedSemaphore`), quản lý process group `_terminate_process_group` & `_run_manim_subprocess`.
-  - `server.py` (+44 dòng): `ManimHTTPServer(ThreadingHTTPServer)` với `daemon_threads = True`, `allow_reuse_address = True`, `request_queue_size = 64`, `TCP_NODELAY`, chống crash `BrokenPipeError`/`ConnectionResetError`, `Cache-Control` cho MP4.
-  - `web/app.js` (+221/-64 dòng): sticky RegExp `/y` cho highlighter, memoize `syncSyntaxHighlight`, tái sử dụng DOM gutter `updateGutterLineClasses` + `scheduleEditorVisualSync` (`requestAnimationFrame`), debounce & rút gọn payload `localStorage` (`compactRenderResult`, `scheduleWorkspaceSave`), giới hạn vòng lặp polling (`maxRestartRetries = 2`, `maxPollDurationMs = 300_000`, `AbortController` `12_000` ms) và ẩn overlay tức thì trước khi refresh lịch sử nền.
-  - `tests/test_compiler.py` (+130 dòng): 2 test kiểm tra cả backend concurrency/HTTP và frontend anti-lag + benchmark Node.js + zero CSS gradient.
+- `compiler/renderer.py`: `_run_manim_subprocess`, `compile_and_render`, `start_async_compile_job` bỏ giới hạn thời gian mặc định (`timeout_sec: int | None = None`), xoá công thức ép `max(300, ...)`.
+- `server.py`: thêm `_parse_optional_timeout` (xử lý an toàn `None`, `bool`, rỗng, số âm/chuỗi lỗi), bỏ mặc định `600` giây trên `/api/compile/start` và `/api/compile/render`.
+- `compiler/analyzer.py` & `compiler/diagnostics.py`: bỏ trần `> 300` / `> 60` giây trong kiểm tra `MC008` và `auto_fix_manim_source`.
+- `web/app.js`: bỏ `maxPollDurationMs = 300_000` để client chờ vô hạn đến khi `statusPayload.done === true`.
+- `tests/test_compiler.py`: cập nhật kiểm tra không còn giới hạn 300s và thêm `test_happy_path_unlimited_render_and_duration_support`.
 
 ## Kết Quả Rà Soát Độc Lập (`qwen_coder_review` MCP)
-1. **Backend (`_run_manim_subprocess` & `ManimHTTPServer`)**:
-   - Đã kiểm chứng `_RENDER_SEMAPHORE` là `threading.BoundedSemaphore` dùng qua context manager `with _RENDER_SEMAPHORE:` nên luôn tự động giải phóng dù có `TimeoutExpired` hay exception.
-   - Đã kiểm chứng qua test thực tế `test_happy_path_backend_anti_lag_concurrency_and_http_resilience` rằng subprocess quá hạn bị dọn sạch và semaphore tiếp tục nhận job mới bình thường.
-2. **Frontend (Poll loop & Syntax Highlighter)**:
-   - Không có vòng lặp vô hạn: `maxRestartRetries = 2` và `maxPollDurationMs = 300_000` chặn đứng mọi trường hợp `not_found` lặp lại hoặc treo mạng; `AbortController` `12_000` ms luôn gọi `clearTimeout(pollTimeoutId)` trong `finally`.
-   - Highlighter `highlightPythonVSCode` không còn `code.slice` trong vòng lặp định danh; tốc độ Node benchmark trên 300 dòng đạt chuẩn dưới 200ms.
-   - Xác nhận toàn bộ 41/41 test (`python -m unittest discover -s tests -v`) đều **PASS**, không sửa/gộp vào `main`.
+- Đã kiểm chứng ngữ nghĩa `wait_timeout = None` khi `timeout_sec is None or timeout_sec <= 0` để `proc.communicate(timeout=None)` chờ Manim chạy xong hoàn toàn.
+- Bổ sung xử lý `bool` và `(TypeError, ValueError)` trong `_parse_optional_timeout()` theo gợi ý rà soát để tránh lỗi `500` nếu payload truyền giá trị sai kiểu.
+- Toàn bộ **42/42** test (`python -m unittest discover -s tests -v`) đạt **OK** trong `6.423s` sau lần chỉnh sửa cuối cùng.
 
 PHAN QUYET: CHOT

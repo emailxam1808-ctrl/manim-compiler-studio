@@ -1116,26 +1116,22 @@
       let jobId = jobPayload.job_id;
       let restartAttempts = 0;
       const maxRestartRetries = 2;
-      const maxPollDurationMs = 300_000;
       const clientT0 = performance.now();
       let pollCount = 0;
 
       while (!jobPayload.done && jobId) {
-        if (performance.now() - clientT0 > maxPollDurationMs) {
-          throw new Error("Quá thời gian chờ kết xuất (300 giây). Vui lòng thử lại hoặc tối ưu cảnh dựng.");
-        }
         pollCount++;
         const pollDelay = pollCount <= 2 ? 300 : (pollCount <= 5 ? 600 : 1000);
         await new Promise((r) => setTimeout(r, pollDelay));
         const elapsedClient = ((performance.now() - clientT0) / 1000).toFixed(1);
         if (el.renderingPhaseSubtitle) {
           el.renderingPhaseSubtitle.textContent =
-            `Đang kết xuất video hoạt ảnh chuẩn 1080p (1920×1080)… ${elapsedClient}s`;
+            `Đang kết xuất video hoạt ảnh chuẩn 1080p (1920×1080)… ${elapsedClient}s (không giới hạn thời gian)`;
         }
 
         let statusPayload = null;
         const pollController = new AbortController();
-        const pollTimeoutId = setTimeout(() => pollController.abort(), 12_000);
+        const pollTimeoutId = setTimeout(() => pollController.abort(), 15_000);
         try {
           const pollResp = await fetch(`/api/compile/status/${encodeURIComponent(jobId)}`, {
             signal: pollController.signal,
@@ -1143,7 +1139,7 @@
           const pollText = await pollResp.text();
           statusPayload = JSON.parse(pollText);
         } catch (pollErr) {
-          // Transient network blip or per-poll timeout; continue bounded polling
+          // Transient network blip or single-request stall; keep polling indefinitely until done
           continue;
         } finally {
           clearTimeout(pollTimeoutId);

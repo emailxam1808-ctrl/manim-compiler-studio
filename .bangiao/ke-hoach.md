@@ -1,59 +1,26 @@
-# BẢN KẾ HOẠCH KHẮC PHỤC LAG & KHỞI ĐỘNG LẠI HỆ THỐNG (PLANNER STAGE 1)
+# Bản Vẽ Thi Công — Gỡ Bỏ Giới Hạn 300s, Hỗ Trợ Render Thời Gian Vô Hạn (Stage 1: Planner)
 
-## CÂU HỎI CÒN BỎ NGỎ
-Không có.
+## Mục Tiêu
+Gỡ bỏ toàn bộ giới hạn thời gian chạy code và thời gian chờ render (`300s` / `600s`) trên cả client (`web/app.js`), HTTP server (`server.py`), compiler/renderer (`compiler/renderer.py`), và static analyzer (`compiler/analyzer.py`, `compiler/diagnostics.py`), để máy chủ và trình duyệt chờ vô hạn cho tới khi Manim kết xuất video xong hoàn toàn.
 
----
+## Kế Hoạch Thay Đổi Chi Tiết
 
-## 1. Kết Quả Chẩn Đoán Nguyên Nhân Gây Lag
-Qua kiểm tra trực tiếp trên tiến trình máy cục bộ (`ps aux`, `top`, `vm_stat`), nhật ký `flyctl logs` trên `manimlocal.fly.dev`, cùng mã nguồn [`web/app.js`](file:///Users/huyhoang/Downloads/manim-compiler-studio/web/app.js), [`compiler/renderer.py`](file:///Users/huyhoang/Downloads/manim-compiler-studio/compiler/renderer.py) và [`server.py`](file:///Users/huyhoang/Downloads/manim-compiler-studio/server.py):
+1. **[web/app.js](file:///Users/huyhoang/Downloads/manim-compiler-studio/web/app.js)**
+   - Xoá `maxPollDurationMs = 300_000` và lỗi `"Quá thời gian chờ kết xuất (300 giây)..."` trong `runFullCompileAndRender`.
+   - Cho phép vòng lặp `while (!jobPayload.done && jobId)` poll liên tục không giới hạn tổng thời gian cho tới khi `statusPayload.done === true`.
+   - Giữ `AbortController` `15_000` ms cho riêng từng HTTP request kiểm tra trạng thái để không treo socket đơn lẻ khi mất gói mạng.
 
-1. **Vòng lặp Polling vô tận khi máy chủ / VM Fly.io khởi động lại (`web/app.js`)**:
-   - Máy Fly.io trial tự động tạm dừng/khởi động lại sau mỗi ~5 phút (`Trial machine stopping`).
-   - Trong `runFullCompileAndRender()`, nếu `/api/compile/status/<jobId>` trả về `"not_found"` sau khi `restartRetried` đã bật `true`, vòng `while (!jobPayload.done && jobId)` tiếp tục lặp vô hạn 1 giây/lần, khóa chết nút `Kết xuất` và làm tab trình duyệt treo spinner.
-2. **Nghẽn cổ chai giao diện gõ code & phát video (`web/app.js`)**:
-   - `highlightPythonVSCode()` gọi `code.slice(lastIndex)` trên **mọi định danh**, gây phân bổ chuỗi $O(N^2)$ mỗi lần gõ phím.
-   - `saveWorkspaceToStorage()` chạy đồng bộ trên từng ký tự (`input`), thực hiện `JSON.stringify` toàn bộ `state.lastRenderedResult` kích thước lớn (gồm cả log Manim stdout, IR `lowered_code`, bảng `symbols`) và ghi đúp xuống `localStorage`.
-   - Khi phát video (`timeupdate`), `setActiveBeat()` gọi `renderLineGutter()` -> gọi lại `syncSyntaxHighlight()`, xóa và vẽ lại toàn bộ DOM highlight code + line gutter liên tục dù mã nguồn không đổi.
-   - `await Promise.all([refreshJobsHistory(), refreshSavedAnimations()])` chạy chắn trước khi ẩn màn hình loading (`videoRenderingOverlay`), làm chậm hiển thị video dù đã render xong.
-3. **Thiếu giới hạn đồng thời & dọn dẹp tiến trình con (`compiler/renderer.py`, `server.py`)**:
-   - Nếu nhiều yêu cầu render kích hoạt song song, nhiều tiến trình `manim` + `ffmpeg` tranh chấp CPU/RAM trên VM 2 vCPU / 2GB RAM.
-   - Khi quá hạn (`TimeoutExpired`), `subprocess.run` không giết cả nhóm tiến trình con (`start_new_session` + `os.killpg`), có thể để sót tiến trình `ffmpeg`/`xelatex` chạy ngầm.
-   - `ThreadingHTTPServer` trong `server.py` cần bật `daemon_threads = True`, `allow_reuse_address = True`, `request_queue_size = 64` và bỏ qua an toàn lỗi ngắt kết nối client (`BrokenPipeError` / `ConnectionResetError`).
+2. **[compiler/renderer.py](file:///Users/huyhoang/Downloads/manim-compiler-studio/compiler/renderer.py)**
+   - Đổi chữ ký `_run_manim_subprocess(..., timeout_sec: int | None = None)`: khi `timeout_sec is None or timeout_sec <= 0`, truyền `timeout=None` cho `proc.communicate(...)` (chờ vô hạn đến khi Manim xong).
+   - Đổi mặc định `compile_and_render(..., timeout_sec: int | None = None)` và `start_async_compile_job(..., timeout_sec: int | None = None)` sang `None`.
+   - Xoá công thức ép sàn `effective_timeout = max(300, ...)`, chỉ áp dụng `effective_timeout = int(timeout_sec)` nếu caller truyền số dương tường minh, ngược lại là `None` (vô hạn).
 
----
+3. **[server.py](file:///Users/huyhoang/Downloads/manim-compiler-studio/server.py)**
+   - Tại `/api/compile/start` và `/api/compile/render` (`/api/playground/render`, `/api/public/compile`): không mặc định `timeout_sec = 600` nữa; mặc định là `None` (chạy vô hạn trừ khi request truyền `timeout_sec > 0`).
 
-## 2. Thiết Kế Giải Pháp & Tệp Cần Sửa
+4. **[compiler/analyzer.py](file:///Users/huyhoang/Downloads/manim-compiler-studio/compiler/analyzer.py) & [compiler/diagnostics.py](file:///Users/huyhoang/Downloads/manim-compiler-studio/compiler/diagnostics.py)**
+   - Gỡ bỏ trần `> 300` / `> 60` giây đối với `run_time`, `self.wait()`, camera `run_time`, và `auto_fix_manim_source`, chỉ kiểm tra `<= 0` không hợp lệ; cập nhật thông điệp `MC008`.
 
-### 2.1. Tối Ưu Frontend Chống Lag & Chống Treo (`web/app.js`)
-1. **Tokenizer $O(N)$ không cắt chuỗi thừa (`highlightPythonVSCode`)**:
-   - Thay `code.slice(lastIndex).match(...)` bằng Sticky RegExp (`/\s*([(=:])/y` và `/\s*==/y` với `lastIndex`), loại bỏ hoàn toàn cấp phát chuỗi phụ trong vòng lặp token.
-2. **Tách Biệt Tô Màu Cú Pháp & Cập Nhật Gutter Theo Lớp (`syncSyntaxHighlight`, `renderLineGutter`, `updateGutterStates`)**:
-   - Ghi nhớ `state.lastHighlightedCode`; chỉ phân tích & cập nhật `codeHighlightBody.innerHTML` khi `code` thực sự thay đổi.
-   - Ghi nhớ `state.lastGutterSignature` (số dòng + signature diagnostics); khi chỉ thay đổi dòng con trỏ (`updateCursorStatus`) hoặc nhịp đang chạy video (`setActiveBeat`), chỉ cập nhật class CSS trực tiếp trên từng `.gutter-line` thay vì xây lại toàn bộ HTML.
-   - Gom lịch vẽ lại editor qua `requestAnimationFrame` (`scheduleEditorVisualSync`) khi người dùng gõ/dán nhanh.
-3. **Lưu `localStorage` Nhẹ & Bất Đồng Bộ Khi Gõ (`compactRenderResult`, `scheduleWorkspaceSave`)**:
-   - Nén `lastRenderedResult` trước khi lưu xuống `localStorage` (bỏ `compiler_stdout`, `compiler_stderr`, `lowered_code`, `symbols` cồng kềnh).
-   - Khi gõ phím (`input`), debounce `scheduleWorkspaceSave()` 180ms để không khựng UI; vẫn ghi đồng bộ ngay lập tức trên `beforeunload`, `pagehide`, `visibilitychange` (hidden), đổi mẫu template, và khi nhấn Kết xuất.
-4. **Giới Hạn Vòng Lặp Poll & Giải Phóng Overlay Ngay Lập Tức (`runFullCompileAndRender`)**:
-   - Cho phép tối đa 2 lần tự khởi động lại job khi gặp `not_found` và tổng thời gian poll tối đa `600s` (gắn `AbortController` timeout cho mỗi request poll); thoát gọn và mở khóa nút Kết xuất nếu vượt ngưỡng.
-   - Ẩn `videoRenderingOverlay` và phát video **ngay lập tức** trước khi gọi `refreshJobsHistory()` / `refreshSavedAnimations()` ở chế độ nền.
-
-### 2.2. Bảo Vệ Tài Nguyên Backend & Khởi Động Lại Máy Chủ (`compiler/renderer.py`, `server.py`)
-1. **Hàm `_run_manim_subprocess` & Giới Hạn Đồng Thời (`compiler/renderer.py`)**:
-   - Dùng `threading.BoundedSemaphore` (`1` slot trên máy <=2 CPU, `2` slot trên máy >=3 CPU) chỉ bao quanh phần chạy tiến trình con `manim` thực thụ (Cache HIT và AST check giữ nguyên tốc độ `0ms` không khóa).
-   - Chạy tiến trình con với `start_new_session=True`; khi timeout hoặc lỗi, dọn sạch toàn bộ process group bằng `os.killpg` để không bao giờ để lại tiến trình con `ffmpeg` / `xelatex` ăn CPU ngầm.
-2. **Tối Ưu `ManimHTTPServer` (`server.py`)**:
-   - Kế thừa `ThreadingHTTPServer` với `daemon_threads = True`, `allow_reuse_address = True`, `request_queue_size = 64` và hàm `handle()`/`finish()` an toàn với `BrokenPipeError`/`ConnectionResetError`.
-3. **Khởi Động Lại Hoàn Toàn Cả 2 Môi Trường**:
-   - Dừng sạch và khởi động lại `server.py` nội bộ (`http://127.0.0.1:8765`).
-   - Triển khai & khởi động lại máy chủ công khai `https://manimlocal.fly.dev`.
-
----
-
-## 3. Chiến Lược Kiểm Thử (Stage 3: Tester)
-- Kiểm tra cú pháp JavaScript (`node --check web/app.js`).
-- Viết thêm unit test trong [`tests/test_compiler.py`](file:///Users/huyhoang/Downloads/manim-compiler-studio/tests/test_compiler.py) xác minh:
-  1. `_run_manim_subprocess` + `_RENDER_SEMAPHORE` + `os.killpg` trong `compiler/renderer.py` và `daemon_threads = True` trong `server.py`.
-  2. Tối ưu chống lag frontend (`nextSymRegex` sticky RegExp trong `highlightPythonVSCode`, `lastHighlightedCode` memoization, `compactRenderResult`, `scheduleWorkspaceSave`, `maxRestartRetries` trong `runFullCompileAndRender`) và benchmark `highlightPythonVSCode` trên mã nguồn 300 dòng qua Node.js.
-- Chạy toàn bộ test suite `unittest` đạt 100% PASS.
+5. **[tests/test_compiler.py](file:///Users/huyhoang/Downloads/manim-compiler-studio/tests/test_compiler.py)**
+   - Cập nhật test frontend kiểm chứng không còn `maxPollDurationMs` / `300_000`.
+   - Kiểm tra `timeout_sec=None` trong `compile_and_render`, `start_async_compile_job`, `server.py`, và `run_time=900` / `self.wait(600)` hợp lệ.

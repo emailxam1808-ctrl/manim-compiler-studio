@@ -53,7 +53,7 @@ COMPILER_RULES: dict[str, dict[str, str]] = {
         "severity": "error",
         "phase": "semantic_sandbox",
         "title": "Invalid Animation / Timeline Invocation",
-        "rule": "`self.play()` requires at least one animation or mobject method argument, and `run_time` / `self.wait()` durations must be strictly in (0, 60] seconds.",
+        "rule": "`self.play()` requires at least one animation or mobject method argument, and `run_time` / `self.wait()` durations must be strictly > 0 seconds.",
     },
     "MC009": {
         "severity": "error",

@@ -63,6 +63,17 @@ def _get_manim_version() -> str:
 MANIM_VERSION_STR = _get_manim_version()
 
 
+def _parse_optional_timeout(raw_val: Any) -> int | None:
+    """Return explicit positive timeout in seconds, or None for unlimited render duration."""
+    if raw_val is None or isinstance(raw_val, bool) or raw_val == "":
+        return None
+    try:
+        val = int(float(raw_val))
+    except (TypeError, ValueError):
+        return None
+    return val if val > 0 else None
+
+
 class ManimCompilerRequestHandler(BaseHTTPRequestHandler):
     server_version = "AnimG1080pCompiler/2.0"
 
@@ -340,7 +351,7 @@ class ManimCompilerRequestHandler(BaseHTTPRequestHandler):
             code = str(body.get("code", ""))
             scene_name = body.get("scene_name")
             quality = str(body.get("quality", "low"))
-            timeout_sec = int(body.get("timeout_sec", 600))
+            timeout_sec = _parse_optional_timeout(body.get("timeout_sec"))
             job_payload = start_async_compile_job(
                 code,
                 scene_name=scene_name,
@@ -366,7 +377,7 @@ class ManimCompilerRequestHandler(BaseHTTPRequestHandler):
             code = str(body.get("code", ""))
             scene_name = body.get("scene_name")
             quality = str(body.get("quality", "high"))
-            timeout_sec = int(body.get("timeout_sec", 600))
+            timeout_sec = _parse_optional_timeout(body.get("timeout_sec"))
             res = compile_and_render(code, scene_name=scene_name, quality=quality, timeout_sec=timeout_sec)
             payload = res.to_dict()
             payload["resolution"] = "1920x1080"

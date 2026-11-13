@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import inspect
 import json
 import os
 import subprocess
@@ -34,8 +35,9 @@ from compiler.renderer import (
     _RENDER_SEMAPHORE,
     _run_manim_subprocess,
     needs_vietnamese_tex,
+    start_async_compile_job,
 )
-from server import PROJECT_ROOT, ManimHTTPServer, create_server
+from server import PROJECT_ROOT, ManimHTTPServer, _parse_optional_timeout, create_server
 
 
 class TestManimStrictCompiler(unittest.TestCase):
@@ -1141,11 +1143,12 @@ class CanonicalCacheScene(Scene):
             "scheduleWorkspaceSave",
             "restartAttempts",
             "maxRestartRetries",
-            "maxPollDurationMs",
             "AbortController",
             "{ passive: true }",
         ):
             self.assertIn(marker, app_js)
+        self.assertNotIn("maxPollDurationMs", app_js)
+        self.assertNotIn("300_000", app_js)
 
         # Strict zero CSS gradient rule
         styles_css = (PROJECT_ROOT / "web" / "styles.css").read_text(encoding="utf-8")
@@ -1186,6 +1189,51 @@ console.log(JSON.stringify({ ms: Number(dt.toFixed(2)), len: html.length }));
         metrics = json.loads(bench.stdout.strip().splitlines()[-1])
         self.assertGreater(metrics["len"], 1000)
         self.assertLess(metrics["ms"], 200.0)
+
+    def test_happy_path_unlimited_render_and_duration_support(self) -> None:
+        """Verify client, server, renderer, and analyzer allow unlimited execution time until completion."""
+        # 1. Unlimited default timeouts across backend entrypoints
+        self.assertIsNone(inspect.signature(_run_manim_subprocess).parameters["timeout_sec"].default)
+        self.assertIsNone(inspect.signature(compile_and_render).parameters["timeout_sec"].default)
+        self.assertIsNone(inspect.signature(start_async_compile_job).parameters["timeout_sec"].default)
+
+        # 2. HTTP helper keeps timeout unlimited unless caller specifies > 0
+        self.assertIsNone(_parse_optional_timeout(None))
+        self.assertIsNone(_parse_optional_timeout(0))
+        self.assertIsNone(_parse_optional_timeout(-5))
+        self.assertIsNone(_parse_optional_timeout(True))
+        self.assertIsNone(_parse_optional_timeout("invalid"))
+        self.assertEqual(_parse_optional_timeout(900), 900)
+
+        # 3. _run_manim_subprocess with timeout_sec=None waits cleanly to completion
+        unlimited_proc = _run_manim_subprocess(
+            [sys.executable, "-c", "import time; time.sleep(0.05); print('UNLIMITED_OK')"],
+            cwd=str(PROJECT_ROOT),
+            env=os.environ.copy(),
+            timeout_sec=None,
+        )
+        self.assertEqual(unlimited_proc.returncode, 0)
+        self.assertIn("UNLIMITED_OK", unlimited_proc.stdout)
+
+        # 4. Renderer source no longer enforces min 300s timeout floor
+        renderer_py = (PROJECT_ROOT / "compiler" / "renderer.py").read_text(encoding="utf-8")
+        self.assertNotIn("max(300,", renderer_py)
+
+        # 5. Analyzer and auto-fixer allow >300s animation durations while still catching <= 0
+        long_code = """from manim import *
+
+class LongLectureScene(Scene):
+    def construct(self):
+        c = Circle()
+        self.play(Create(c), run_time=900)
+        self.wait(600)
+"""
+        analysis = analyze_manim_source(long_code, quality="low")
+        self.assertTrue(analysis.ok, f"Expected long duration scene to pass, got: {analysis.diagnostics}")
+        self.assertAlmostEqual(analysis.estimated_video_seconds, 1500.0, places=1)
+        fixed = auto_fix_manim_source(long_code)
+        self.assertIn("run_time=900", fixed["fixed_code"])
+        self.assertIn("self.wait(600)", fixed["fixed_code"])
 
 
 if __name__ == "__main__":

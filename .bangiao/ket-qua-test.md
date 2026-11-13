@@ -8,18 +8,14 @@ cd /Users/huyhoang/Downloads/manim-compiler-studio && /Users/huyhoang/.local/sha
 
 ## Kết Quả
 
-- Tổng số test: **41 tests**
-- Thời gian thực thi: **6.173s**
-- Trạng thái: **OK** (`41/41 PASS`, không bỏ qua test nào)
+- Tổng số test: **42 tests**
+- Thời gian thực thi: **6.612s**
+- Trạng thái: **OK** (`42/42 PASS`, không bỏ qua test nào)
 
-## Các Ca Kiểm Thử Bổ Sung Chống Lag
+## Ca Kiểm Thử Mới (`test_happy_path_unlimited_render_and_duration_support`)
 
-1. **`test_happy_path_backend_anti_lag_concurrency_and_http_resilience`** ([test_compiler.py](file:///Users/huyhoang/Downloads/manim-compiler-studio/tests/test_compiler.py))
-   - Kiểm tra `_RENDER_CONCURRENCY >= 1` và `_RENDER_SEMAPHORE`.
-   - Chạy `_run_manim_subprocess` thành công và kiểm tra bắt `subprocess.TimeoutExpired`, dọn sạch process group con, giải phóng semaphore để lệnh tiếp theo chạy bình thường không deadlock.
-   - Kiểm tra `ManimHTTPServer` (`daemon_threads=True`, `allow_reuse_address=True`, `request_queue_size >= 64`) và endpoint `/api/compile/status/nonexistent_job_id` trả `status: "not_found"`, `done: false`.
-
-2. **`test_happy_path_frontend_anti_lag_optimizations_and_node_benchmark`** ([test_compiler.py](file:///Users/huyhoang/Downloads/manim-compiler-studio/tests/test_compiler.py))
-   - Xác minh không còn `code.slice(` trong nhánh định danh của `highlightPythonVSCode`, dùng sticky `nextSymRegex` / `eqCheckRegex`, memoization `lastHighlightedCode`, tái sử dụng node gutter (`gutterLineNodes`, `updateGutterLineClasses`), `scheduleEditorVisualSync`, `compactRenderResult`, `scheduleWorkspaceSave`, giới hạn polling (`restartAttempts`, `maxRestartRetries`, `maxPollDurationMs`, `AbortController`) và `{ passive: true }` cho `scroll`.
-   - Kiểm tra 0 CSS gradient trong `web/styles.css` và `web/index.html`.
-   - Chạy `node --check web/app.js` và benchmark thực tế `highlightPythonVSCode` trong Node.js trên 300 dòng mã Manim dưới ngưỡng 200ms.
+1. Xác minh chữ ký mặc định `timeout_sec=None` trên `_run_manim_subprocess`, `compile_and_render`, và `start_async_compile_job`.
+2. Xác minh `_parse_optional_timeout()` giữ `None` khi không truyền hoặc truyền `0`/âm, chỉ bật timeout nếu có số dương tường minh.
+3. Chạy thực tế `_run_manim_subprocess(..., timeout_sec=None)` thành công (`exit code 0`, thu được `UNLIMITED_OK`).
+4. Xác minh [compiler/renderer.py](file:///Users/huyhoang/Downloads/manim-compiler-studio/compiler/renderer.py) không còn `max(300,` và [web/app.js](file:///Users/huyhoang/Downloads/manim-compiler-studio/web/app.js) không còn `maxPollDurationMs` / `300_000`.
+5. Xác minh [compiler/analyzer.py](file:///Users/huyhoang/Downloads/manim-compiler-studio/compiler/analyzer.py) và `auto_fix_manim_source` chấp nhận `run_time=900` và `self.wait(600)` hợp lệ (vẫn chặn giá trị âm/bằng 0 qua `MC008`).
