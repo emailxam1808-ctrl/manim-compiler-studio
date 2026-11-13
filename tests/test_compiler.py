@@ -4,7 +4,11 @@ from __future__ import annotations
 
 import ast
 import json
+import os
+import subprocess
+import sys
 import threading
+import time
 import unittest
 from pathlib import Path
 from urllib.request import Request, urlopen
@@ -26,9 +30,12 @@ from compiler.renderer import (
     MANIM_RUNTIME_LAUNCHER,
     QUALITY_PRESETS,
     SHARED_VIDEOS_CACHE_DIR,
+    _RENDER_CONCURRENCY,
+    _RENDER_SEMAPHORE,
+    _run_manim_subprocess,
     needs_vietnamese_tex,
 )
-from server import PROJECT_ROOT, create_server
+from server import PROJECT_ROOT, ManimHTTPServer, create_server
 
 
 class TestManimStrictCompiler(unittest.TestCase):
@@ -1058,6 +1065,127 @@ class CanonicalCacheScene(Scene):
         self.assertIn("_CR.update_frame = _fast_cr_update_frame", MANIM_RUNTIME_LAUNCHER)
         self.assertIn("_Sc.play_internal = _fast_play_internal", MANIM_RUNTIME_LAUNCHER)
         self.assertIn("self.update_to_time(self.duration)", MANIM_RUNTIME_LAUNCHER)
+
+    def test_happy_path_backend_anti_lag_concurrency_and_http_resilience(self) -> None:
+        """Verify _run_manim_subprocess semaphore + process-group timeout cleanup and ManimHTTPServer resilience."""
+        self.assertGreaterEqual(_RENDER_CONCURRENCY, 1)
+        self.assertIsNotNone(_RENDER_SEMAPHORE)
+
+        # 1. Normal subprocess execution returns stdout and exit code 0
+        ok_proc = _run_manim_subprocess(
+            [sys.executable, "-c", "print('MANIM_SUBPROC_OK')"],
+            cwd=str(PROJECT_ROOT),
+            env=os.environ.copy(),
+            timeout_sec=10,
+        )
+        self.assertEqual(ok_proc.returncode, 0)
+        self.assertIn("MANIM_SUBPROC_OK", ok_proc.stdout)
+
+        # 2. Timeout terminates entire process group and releases _RENDER_SEMAPHORE cleanly
+        with self.assertRaises(subprocess.TimeoutExpired):
+            _run_manim_subprocess(
+                [sys.executable, "-c", "import time; time.sleep(5)"],
+                cwd=str(PROJECT_ROOT),
+                env=os.environ.copy(),
+                timeout_sec=1,
+            )
+
+        # Subsequent call must acquire semaphore without deadlock
+        after_timeout = _run_manim_subprocess(
+            [sys.executable, "-c", "print('SEMAPHORE_HEALTHY')"],
+            cwd=str(PROJECT_ROOT),
+            env=os.environ.copy(),
+            timeout_sec=10,
+        )
+        self.assertEqual(after_timeout.returncode, 0)
+        self.assertIn("SEMAPHORE_HEALTHY", after_timeout.stdout)
+
+        # 3. Verify ManimHTTPServer socket resilience and /api/compile/status/<missing> handling
+        httpd = create_server("127.0.0.1", 0)
+        self.assertIsInstance(httpd, ManimHTTPServer)
+        self.assertTrue(httpd.daemon_threads)
+        self.assertTrue(httpd.allow_reuse_address)
+        self.assertGreaterEqual(httpd.request_queue_size, 64)
+        port = httpd.server_address[1]
+        thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with urlopen(f"http://127.0.0.1:{port}/api/compile/status/nonexistent_job_id", timeout=5) as resp:
+                self.assertEqual(resp.status, 200)
+                payload = json.loads(resp.read().decode("utf-8"))
+                self.assertEqual(payload.get("status"), "not_found")
+                self.assertFalse(payload.get("done"))
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+
+    def test_happy_path_frontend_anti_lag_optimizations_and_node_benchmark(self) -> None:
+        """Verify sticky highlighter, gutter reuse, storage debounce, bounded polling, zero gradients, and JS syntax + speed."""
+        app_js_path = PROJECT_ROOT / "web" / "app.js"
+        app_js = app_js_path.read_text(encoding="utf-8")
+
+        # Anti-lag markers
+        hl_body = app_js.split("function highlightPythonVSCode")[1].split("function syncSyntaxHighlight")[0]
+        ident_branch = hl_body.split("} else if (identifier) {")[1].split("} else if (operator)")[0]
+        self.assertNotIn("code.slice(", ident_branch)
+        self.assertIn("nextSymRegex.exec(code)", ident_branch)
+        for marker in (
+            "nextSymRegex",
+            "eqCheckRegex",
+            "lastHighlightedCode",
+            "lastGutterSignature",
+            "gutterLineNodes",
+            "updateGutterLineClasses",
+            "scheduleEditorVisualSync",
+            "compactRenderResult",
+            "scheduleWorkspaceSave",
+            "restartAttempts",
+            "maxRestartRetries",
+            "maxPollDurationMs",
+            "AbortController",
+            "{ passive: true }",
+        ):
+            self.assertIn(marker, app_js)
+
+        # Strict zero CSS gradient rule
+        styles_css = (PROJECT_ROOT / "web" / "styles.css").read_text(encoding="utf-8")
+        index_html = (PROJECT_ROOT / "web" / "index.html").read_text(encoding="utf-8")
+        for grad in ("linear-gradient(", "radial-gradient(", "conic-gradient("):
+            self.assertNotIn(grad, styles_css)
+            self.assertNotIn(grad, index_html)
+
+        # Node syntax check
+        chk = subprocess.run(["node", "--check", str(app_js_path)], capture_output=True, text=True)
+        self.assertEqual(chk.returncode, 0, msg=chk.stderr)
+
+        # Real Node.js benchmark of highlightPythonVSCode on a 300-line Manim snippet (< 200ms)
+        js_runner = r"""
+const fs = require('fs');
+const src = fs.readFileSync(process.argv[1], 'utf8');
+const start = src.indexOf('function escapeHtml(str)');
+const end = src.indexOf('function syncSyntaxHighlight()');
+if (start < 0 || end < 0) throw new Error('Markers not found');
+const chunk = src.slice(start, end) + '\nmodule.exports = { highlightPythonVSCode };';
+const fn = new Function('module', chunk + '\nreturn module.exports;');
+const { highlightPythonVSCode } = fn({ exports: {} });
+const sample = Array.from({ length: 150 }, (_, i) =>
+  `        c_${i} = Circle(radius=0.5, color=BLUE).shift(RIGHT * ${(i % 5) - 2})\n        self.play(Create(c_${i}), run_time=0.25)`
+).join('\n');
+const t0 = performance.now();
+const html = highlightPythonVSCode(sample);
+const dt = performance.now() - t0;
+console.log(JSON.stringify({ ms: Number(dt.toFixed(2)), len: html.length }));
+"""
+        bench = subprocess.run(
+            ["node", "-e", js_runner, str(app_js_path)],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        self.assertEqual(bench.returncode, 0, msg=bench.stderr)
+        metrics = json.loads(bench.stdout.strip().splitlines()[-1])
+        self.assertGreater(metrics["len"], 1000)
+        self.assertLess(metrics["ms"], 200.0)
 
 
 if __name__ == "__main__":

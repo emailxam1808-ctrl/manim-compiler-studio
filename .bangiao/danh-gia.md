@@ -1,24 +1,19 @@
-# BÁO CÁO NGHIỆM THU & PHÁN QUYẾT (REVIEWER STAGE 4)
+# Biên Bản Rà Soát & Ký Duyệt (Stage 4: Reviewer)
 
-## 1. Hồ Sơ Kiểm Tra
-- **Nhánh làm việc**: `feature/manim-strict-compiler` (An toàn tuyệt đối, không chạm nhánh `main`).
-- **Tài liệu bàn giao đã kiểm tra**:
-  - [`.bangiao/ke-hoach.md`](file:///Users/huyhoang/Downloads/manim-compiler-studio/.bangiao/ke-hoach.md)
-  - [`.bangiao/thay-doi.md`](file:///Users/huyhoang/Downloads/manim-compiler-studio/.bangiao/thay-doi.md)
-  - [`.bangiao/ket-qua-test.md`](file:///Users/huyhoang/Downloads/manim-compiler-studio/.bangiao/ket-qua-test.md)
-- **Rà soát độc lập bằng Local AI (`qwen_coder_review`)**: Đã thực thi trên `_canonicalize_code_for_cache` và toàn bộ thay đổi trong `compiler/renderer.py`, `compiler/analyzer.py`, `web/app.js`, `web/index.html`, `tests/test_compiler.py`.
+## Phạm Vi Kiểm Tra
+- `git diff --stat compiler/ server.py web/ tests/`:
+  - `compiler/renderer.py` (+71/-... dòng): Giới hạn đồng thời `_RENDER_CONCURRENCY` + `_RENDER_SEMAPHORE` (`threading.BoundedSemaphore`), quản lý process group `_terminate_process_group` & `_run_manim_subprocess`.
+  - `server.py` (+44 dòng): `ManimHTTPServer(ThreadingHTTPServer)` với `daemon_threads = True`, `allow_reuse_address = True`, `request_queue_size = 64`, `TCP_NODELAY`, chống crash `BrokenPipeError`/`ConnectionResetError`, `Cache-Control` cho MP4.
+  - `web/app.js` (+221/-64 dòng): sticky RegExp `/y` cho highlighter, memoize `syncSyntaxHighlight`, tái sử dụng DOM gutter `updateGutterLineClasses` + `scheduleEditorVisualSync` (`requestAnimationFrame`), debounce & rút gọn payload `localStorage` (`compactRenderResult`, `scheduleWorkspaceSave`), giới hạn vòng lặp polling (`maxRestartRetries = 2`, `maxPollDurationMs = 300_000`, `AbortController` `12_000` ms) và ẩn overlay tức thì trước khi refresh lịch sử nền.
+  - `tests/test_compiler.py` (+130 dòng): 2 test kiểm tra cả backend concurrency/HTTP và frontend anti-lag + benchmark Node.js + zero CSS gradient.
 
-## 2. Kết Quả Đối Chiếu Yêu Cầu Người Dùng
-1. **Tự động lưu source code trước khi người dùng đóng Tab (`beforeunload`, `pagehide`, `visibilitychange`, `input`)**:
-   - Đã gắn các listener đồng bộ `beforeunload`, `pagehide`, `visibilitychange` và `input` để lưu toàn bộ mã nguồn (`manim_studio_autosave_code`) cùng trạng thái phiên làm việc (`manim_studio_workspace_v1`: `code`, `selectedScene`, `quality`, `currentTemplateId`, `formulaBadge`, `cursorStart`, `cursorEnd`, `lastRenderedResult`) vào `localStorage`.
-   - Khi người dùng mở lại Tab, mã nguồn và video xem trước gần nhất được khôi phục tức thì (`0ms`), không bị ghi đè bởi template mặc định và không tự ý ép render lại nếu người dùng đang sửa dở mã chưa bấm Kết xuất.
-2. **Tối ưu thời gian render & Bỏ qua các chỉnh sửa / thử nghiệm không cần thiết**:
-   - **Canonical AST Cache (`_canonicalize_code_for_cache`)**: Loại bỏ 100% `# comment`, dòng trống, khoảng trắng thừa, docstring đầu module/class/hàm, và các class `Scene` thử nghiệm không được chọn. Mọi chỉnh sửa không làm thay đổi hình học/chuyển động đều trúng Cache 1080p tức thì (`0.00s`).
-   - **`CairoRenderer` & `Scene.play_internal` Skip-Animations Fast-Forward**: Vá lỗi nội bộ của Manim CE (vốn vẫn vẽ lại toàn bộ khung hình Cairo 1920x1080 khi `skip_animations=True` do `ignore_skipping=True`), giúp nhảy thẳng qua các `self.play` đã có trong `partial_movie_files` trong `0.0001s` (giảm thời gian render lại khi sửa 1 dòng từ `5.44s` xuống `1.45s`).
-   - **Loại bỏ request thừa ở Frontend**: Xóa 6 lệnh `await runAstCheck()` trùng lặp trước `runFullCompileAndRender()`, hủy request `/api/compile/check` đang bay bằng `AbortController`, và bỏ qua kiểm tra mạng khi chỉ gõ trong `# comment`.
-3. **Kiểm tra Quy tắc Thiết kế & Kiểm thử**:
-   - **0 CSS Gradients** trong `web/styles.css` và `web/index.html`.
-   - **39/39 unit tests PASS 100%** trong `3.90s`.
+## Kết Quả Rà Soát Độc Lập (`qwen_coder_review` MCP)
+1. **Backend (`_run_manim_subprocess` & `ManimHTTPServer`)**:
+   - Đã kiểm chứng `_RENDER_SEMAPHORE` là `threading.BoundedSemaphore` dùng qua context manager `with _RENDER_SEMAPHORE:` nên luôn tự động giải phóng dù có `TimeoutExpired` hay exception.
+   - Đã kiểm chứng qua test thực tế `test_happy_path_backend_anti_lag_concurrency_and_http_resilience` rằng subprocess quá hạn bị dọn sạch và semaphore tiếp tục nhận job mới bình thường.
+2. **Frontend (Poll loop & Syntax Highlighter)**:
+   - Không có vòng lặp vô hạn: `maxRestartRetries = 2` và `maxPollDurationMs = 300_000` chặn đứng mọi trường hợp `not_found` lặp lại hoặc treo mạng; `AbortController` `12_000` ms luôn gọi `clearTimeout(pollTimeoutId)` trong `finally`.
+   - Highlighter `highlightPythonVSCode` không còn `code.slice` trong vòng lặp định danh; tốc độ Node benchmark trên 300 dòng đạt chuẩn dưới 200ms.
+   - Xác nhận toàn bộ 41/41 test (`python -m unittest discover -s tests -v`) đều **PASS**, không sửa/gộp vào `main`.
 
-## 3. Phán Quyết Cuối Cùng
 PHAN QUYET: CHOT

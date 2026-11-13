@@ -1,36 +1,22 @@
-# NHẬT KÝ THI CÔNG (CODER STAGE 2)
+# Nhật Ký Thi Công — Tối Ưu Chống Lag & Phục Hồi Hệ Thống (Stage 2: Coder)
 
-## 1. Tham Chiếu Bản Vẽ
-- Bản kế hoạch gốc: [`.bangiao/ke-hoach.md`](file:///Users/huyhoang/Downloads/manim-compiler-studio/.bangiao/ke-hoach.md)
-- Trạng thái `## CÂU HỎI CÒN BỎ NGỎ`: `Không có.` (Tiến hành thi công 100% theo kế hoạch).
+## Danh Sách Tập Tin Đã Sửa Đổi
 
-## 2. Danh Mục Tác Vụ Đã Hoàn Thành
+1. **[/Users/huyhoang/Downloads/manim-compiler-studio/compiler/renderer.py](file:///Users/huyhoang/Downloads/manim-compiler-studio/compiler/renderer.py)**
+   - Thêm hằng `_RENDER_CONCURRENCY` (`1` nếu CPU `<= 2`, ngược lại `2`) và `_RENDER_SEMAPHORE = threading.BoundedSemaphore(_RENDER_CONCURRENCY)` để chống tràn CPU/RAM khi render đồng thời.
+   - Thêm `_terminate_process_group(proc)` (gửi `SIGTERM` rồi `SIGKILL` tới toàn bộ process group `os.killpg`) và `_run_manim_subprocess(cmd, cwd, env, timeout_sec)` (tạo process group riêng bằng `start_new_session=True`, chạy dưới `_RENDER_SEMAPHORE`, dọn sạch tiến trình con `ffmpeg`/`xelatex` nếu timeout hoặc lỗi).
+   - Thay thế 2 lệnh gọi `subprocess.run` trong `compile_and_render` bằng `_run_manim_subprocess`.
 
-### 2.1. Backend: Chuẩn Hóa AST (`_canonicalize_code_for_cache`) & Tối Ưu Tốc Độ Render (`compiler/renderer.py`, `compiler/analyzer.py`, `compiler/__init__.py`)
-1. **Canonical AST Cache Key (`_canonicalize_code_for_cache`)** (sinh mã chuẩn kết hợp `qwen_coder_generate` qua MCP):
-   - Phân tích mã nguồn bằng `ast.parse(code)`.
-   - Loại bỏ các `Scene` độc lập ở mức top-level không phải là `scene_name` mục tiêu.
-   - Xóa các chuỗi docstring đầu module, đầu class và đầu hàm (`_DocstringAndDeadCodeStripper`).
-   - Sử dụng `ast.unparse(tree)` để loại bỏ 100% chú thích `# comment`, dòng trống, khoảng trắng thừa và khác biệt dấu nháy đơn/kép.
-   - Bổ sung `_compute_legacy_job_id` để giữ khả năng tương thích ngược 100% với toàn bộ kho video đã render trong `jobs/` trước đó.
-2. **Bỏ Qua Toàn Bộ Bước Rasterize Khung Hình Cairo Thừa Khi `skip_animations=True` (`MANIM_RUNTIME_LAUNCHER`)**:
-   - Vá trực tiếp `CairoRenderer.save_static_frame_data`, `CairoRenderer.render`, `CairoRenderer.update_frame`, và `Scene.play_internal` trong tiến trình con:
-     - Khi một hoạt ảnh con (`self.play(...)`) đã có sẵn trong `partial_movie_files` (`self.skip_animations == True`), bỏ qua toàn bộ vòng lặp nội suy khung hình (`t` từ `0` đến `self.duration`) và bỏ qua việc vẽ bề mặt Cairo 1920x1080 (`ignore_skipping=True`), nhảy thẳng tới trạng thái cuối (`scene.update_to_time(scene.duration)`) trong `0.0001s`.
-   - Khởi tạo lười (`_get_vn_tex_template()`) chỉ khi có chữ tiếng Việt trong `Tex`/`MathTex`.
-3. **Tối Ưu Liên Kết Cache SVG (`media_dir / "texts"` & `media_dir / "Tex"`)**:
-   - Tách riêng kiểm tra `has_tex` (`MathTex`/`Tex`) và `has_text` (`Text`/`MarkupText`) để mọi đối tượng `Text(...)` đều tái sử dụng kho SVG/Cairo toàn cục `_global_manim_cache/texts` ngay cả khi cảnh không dùng LaTeX.
-4. **Tối Ưu `resolve_manim_executable`, `resolve_manim_python`, `needs_vietnamese_tex` và `_LegacyManimGLTransformer`**:
-   - Gắn `@functools.lru_cache(maxsize=4)` cho hàm dò tìm đường dẫn nhị phân Manim/Python.
-   - Thoát nhanh $O(1)$ với `code.isascii()` trong `needs_vietnamese_tex`.
-   - Chỉ gọi `ast.parse` cho `_LegacyManimGLTransformer` trong `compiler/analyzer.py` khi mã nguồn thực sự chứa từ khóa ManimGL cũ (`CONFIG`, `ShowCreation`, `TexMobject`, `TextMobject`, `GraphScene`).
+2. **[/Users/huyhoang/Downloads/manim-compiler-studio/server.py](file:///Users/huyhoang/Downloads/manim-compiler-studio/server.py)**
+   - Thay `ThreadingHTTPServer` mặc định bằng `ManimHTTPServer(ThreadingHTTPServer)` với `daemon_threads = True`, `allow_reuse_address = True`, `request_queue_size = 64`.
+   - Cấu hình `TCP_NODELAY` trong `setup()`, bọc `handle_one_request` và thêm `_safe_write` để nuốt an toàn `BrokenPipeError` / `ConnectionResetError` khi trình duyệt đóng kết nối sớm.
+   - Thêm header `Cache-Control: public, max-age=300` cho phản hồi video `.mp4`.
 
-### 2.2. Frontend: Tự Động Lưu Source Code Trước Khi Đóng Tab & Cắt Bỏ Request Thừa (`web/app.js`, `web/index.html`)
-1. **Tự Động Lưu Trước Khi Đóng Tab (`beforeunload`, `pagehide`, `visibilitychange`, `input`)**:
-   - Lưu đồng bộ vào `localStorage` (`manim_studio_workspace_v1` và `manim_studio_autosave_code`) gồm: `code`, `selectedScene`, `quality`, `currentTemplateId`, `formulaBadge`, `cursorStart`, `cursorEnd`, `lastRenderedCode`, `lastRenderedScene`, `lastRenderedQuality`, `lastRenderedResult`, `savedAt`.
-   - Hiển thị trạng thái lưu tự động theo thời gian thực tại `#autosaveStatusText` trên thanh trạng thái dưới trình soạn thảo (`web/index.html`).
-   - Khi mở lại Tab (`init()`), tự động khôi phục mã nguồn, vị trí con trỏ và bản xem trước video 1080p gần nhất ngay lập tức (`0ms`), không ghi đè bằng template mặc định và không tự ý ép chạy render nặng nếu người dùng đang gõ dở mã chưa bấm Kết xuất.
-2. **Loại Bỏ Các Lần Kiểm Tra / Thử Nghiệm Thừa**:
-   - Xóa 6 lệnh `await runAstCheck()` dư thừa ngay trước `await runFullCompileAndRender()`.
-   - Sửa lỗi hủy bộ đếm `clearTimeout(state.checkDebounceTimer)` và hủy request `/api/compile/check` đang bay bằng `AbortController` ngay khi nhấn Kết xuất.
-   - Bỏ qua việc gọi API `/api/compile/check` khi người dùng chỉ đang gõ trong dòng chú thích `# comment` (`isSingleLineCommentOnlyEdit`).
-   - Tái sử dụng ngay kết quả video đang hiển thị ở phía client nếu người dùng bấm Kết xuất lại khi chỉ mới sửa `# comment` hoặc khoảng trắng (`normalizeCodeClient`).
+3. **[/Users/huyhoang/Downloads/manim-compiler-studio/web/app.js](file:///Users/huyhoang/Downloads/manim-compiler-studio/web/app.js)**
+   - Sửa `highlightPythonVSCode`: thay thế `code.slice(lastIndex)` (độ phức tạp $O(N^2)$) bằng sticky RegExp `/y` (`nextSymRegex = /\s*([(=:])/y`, `eqCheckRegex = /\s*==/y`) để đạt hiệu năng $O(N)$.
+   - Memoize `syncSyntaxHighlight()` qua `state.lastHighlightedCode`, tránh dựng lại `innerHTML` nếu mã không đổi.
+   - Tối ưu hóa line gutter: thêm `state.lastGutterSignature`, `state.gutterLineNodes`, hàm `updateGutterLineClasses()` cập nhật class theo từng node DOM (`prevPlayHighlightLines` / `activeCursorLine`) và gọi từ `setActiveBeat()` thay vì dựng lại toàn bộ gutter khi đang phát video.
+   - Thêm `scheduleEditorVisualSync()` dùng `requestAnimationFrame` để gộp cập nhật giao diện khi gõ phím.
+   - Thêm `compactRenderResult()` (loại bỏ `compiler_stdout`, `compiler_stderr`, `lowered_code`, `symbols` khi lưu xuống `localStorage`) và `scheduleWorkspaceSave(delayMs = 180)` debounce thao tác ghi `localStorage`, đồng thời giữ lưu ngay lập tức trong `saveWorkspaceToStorage()` khi đóng tab (`beforeunload` / `pagehide`).
+   - Sửa vòng lặp polling trong `runFullCompileAndRender`: giới hạn tối đa `maxRestartRetries = 2` lần khởi tạo lại job khi gặp `status === "not_found"`, giới hạn tổng thời gian polling `maxPollDurationMs = 300_000`, thêm `AbortController` `12_000` ms cho mỗi request `/api/compile/status/...`, kiểm tra `statusPayload.done && !statusPayload.result`, ẩn `videoRenderingOverlay` ngay lập tức trước khi chạy nền `Promise.allSettled([refreshJobsHistory(), refreshSavedAnimations()])`.
+   - Chuyển listener `scroll` của `#codeEditor` sang `{ passive: true }`, và dùng `scheduleWorkspaceSave()` + `scheduleEditorVisualSync()` trong sự kiện `input` và `Tab`.

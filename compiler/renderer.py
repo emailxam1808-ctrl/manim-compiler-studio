@@ -9,6 +9,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -27,6 +28,61 @@ from .diagnostics import (
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 ARTIFACTS_DIR = PROJECT_ROOT / ".manim_builds"
 ARTIFACTS_DIR.mkdir(parents=True, exist_ok=True)
+
+_RENDER_CONCURRENCY = 1 if (os.cpu_count() or 2) <= 2 else 2
+_RENDER_SEMAPHORE = threading.BoundedSemaphore(_RENDER_CONCURRENCY)
+
+
+def _terminate_process_group(proc: subprocess.Popen[str]) -> None:
+    """Terminate a timed-out Manim subprocess along with any child ffmpeg or TeX workers."""
+    try:
+        if os.name != "nt":
+            os.killpg(proc.pid, signal.SIGKILL)
+        else:
+            proc.kill()
+    except ProcessLookupError:
+        pass
+    except Exception:
+        try:
+            proc.kill()
+        except Exception:
+            pass
+
+
+def _run_manim_subprocess(
+    cmd: list[str],
+    cwd: str,
+    env: dict[str, str],
+    timeout_sec: int,
+) -> subprocess.CompletedProcess[str]:
+    """Run Manim under a concurrency limiter so parallel requests cannot thrash CPU/RAM."""
+    with _RENDER_SEMAPHORE:
+        proc = subprocess.Popen(
+            cmd,
+            cwd=cwd,
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            start_new_session=(os.name != "nt"),
+        )
+        try:
+            stdout, stderr = proc.communicate(timeout=timeout_sec)
+        except subprocess.TimeoutExpired:
+            _terminate_process_group(proc)
+            try:
+                proc.communicate(timeout=5)
+            except Exception:
+                proc.wait()
+            raise
+        except BaseException:
+            _terminate_process_group(proc)
+            try:
+                proc.wait(timeout=2)
+            except Exception:
+                pass
+            raise
+        return subprocess.CompletedProcess(cmd, proc.returncode, stdout=stdout, stderr=stderr)
 
 SHARED_TEX_CACHE_DIR = ARTIFACTS_DIR / "_shared_tex_cache"
 (SHARED_TEX_CACHE_DIR / "Tex").mkdir(parents=True, exist_ok=True)
@@ -774,14 +830,11 @@ def compile_and_render(
         effective_timeout = max(300, int(est_sec * fps_factor), timeout_sec)
 
         try:
-            proc = subprocess.run(
+            proc = _run_manim_subprocess(
                 cmd,
                 cwd=str(tmp_dir),
                 env=env,
-                capture_output=True,
-                text=True,
-                timeout=effective_timeout,
-                check=False,
+                timeout_sec=effective_timeout,
             )
         except subprocess.TimeoutExpired:
             p4_ms = (time.perf_counter() - p4_start) * 1000.0
@@ -834,9 +887,11 @@ def compile_and_render(
                             "--verbosity", "WARNING", "--progress_bar", "none",
                             str(script_path), target_scene,
                         ]
-                        retry_proc = subprocess.run(
-                            retry_cmd, cwd=str(tmp_dir), env=env,
-                            capture_output=True, text=True, timeout=effective_timeout, check=False,
+                        retry_proc = _run_manim_subprocess(
+                            retry_cmd,
+                            cwd=str(tmp_dir),
+                            env=env,
+                            timeout_sec=effective_timeout,
                         )
                         if retry_proc.returncode == 0:
                             proc = retry_proc

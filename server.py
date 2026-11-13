@@ -8,6 +8,7 @@ import json
 import mimetypes
 import os
 import re
+import socket
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -68,6 +69,25 @@ class ManimCompilerRequestHandler(BaseHTTPRequestHandler):
     def log_message(self, format: str, *args: Any) -> None:
         pass
 
+    def setup(self) -> None:
+        super().setup()
+        try:
+            self.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        except OSError:
+            pass
+
+    def handle_one_request(self) -> None:
+        try:
+            super().handle_one_request()
+        except (BrokenPipeError, ConnectionResetError):
+            self.close_connection = True
+
+    def _safe_write(self, data: bytes) -> None:
+        try:
+            self.wfile.write(data)
+        except (BrokenPipeError, ConnectionResetError):
+            self.close_connection = True
+
     def _send_json(self, payload: dict[str, Any], status: int = HTTPStatus.OK) -> None:
         raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
@@ -76,7 +96,7 @@ class ManimCompilerRequestHandler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("Access-Control-Allow-Origin", "*")
         self.end_headers()
-        self.wfile.write(raw)
+        self._safe_write(raw)
 
     def _read_json_body(self) -> dict[str, Any]:
         length = int(self.headers.get("Content-Length", "0") or "0")
@@ -143,7 +163,7 @@ class ManimCompilerRequestHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Type", "image/svg+xml; charset=utf-8")
             self.send_header("Content-Length", str(len(raw)))
             self.end_headers()
-            self.wfile.write(raw)
+            self._safe_write(raw)
             return
 
         if path == "/api/health":
@@ -215,7 +235,7 @@ class ManimCompilerRequestHandler(BaseHTTPRequestHandler):
                 self.send_header("Content-Length", str(len(raw)))
                 self.send_header("Cache-Control", "no-cache")
                 self.end_headers()
-                self.wfile.write(raw)
+                self._safe_write(raw)
                 return
             self._serve_file_with_range(target_file, content_type="video/mp4")
             return
@@ -261,7 +281,7 @@ class ManimCompilerRequestHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(raw_bytes)))
         self.send_header("Cache-Control", "no-cache")
         self.end_headers()
-        self.wfile.write(raw_bytes)
+        self._safe_write(raw_bytes)
 
     def _serve_file_with_range(self, file_path: Path, content_type: str = "video/mp4") -> None:
         file_size = file_path.stat().st_size
@@ -280,19 +300,21 @@ class ManimCompilerRequestHandler(BaseHTTPRequestHandler):
                     self.send_response(HTTPStatus.PARTIAL_CONTENT)
                     self.send_header("Content-Type", content_type)
                     self.send_header("Accept-Ranges", "bytes")
+                    self.send_header("Cache-Control", "public, max-age=300")
                     self.send_header("Content-Range", f"bytes {start}-{end}/{file_size}")
                     self.send_header("Content-Length", str(length))
                     self.end_headers()
-                    self.wfile.write(chunk)
+                    self._safe_write(chunk)
                     return
 
         raw = file_path.read_bytes()
         self.send_response(HTTPStatus.OK)
         self.send_header("Content-Type", content_type)
         self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Cache-Control", "public, max-age=300")
         self.send_header("Content-Length", str(file_size))
         self.end_headers()
-        self.wfile.write(raw)
+        self._safe_write(raw)
 
     def do_POST(self) -> None:
         parsed = urlparse(self.path)
@@ -383,8 +405,14 @@ class ManimCompilerRequestHandler(BaseHTTPRequestHandler):
         self._send_json({"ok": False, "error": f"Unknown endpoint {path}"}, HTTPStatus.NOT_FOUND)
 
 
-def create_server(host: str = "0.0.0.0", port: int = 8765) -> ThreadingHTTPServer:
-    return ThreadingHTTPServer((host, port), ManimCompilerRequestHandler)
+class ManimHTTPServer(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+    request_queue_size = 64
+
+
+def create_server(host: str = "0.0.0.0", port: int = 8765) -> ManimHTTPServer:
+    return ManimHTTPServer((host, port), ManimCompilerRequestHandler)
 
 
 if __name__ == "__main__":

@@ -124,9 +124,16 @@
     stages: [],
     activeBeatIndex: -1,
     activeHighlightLines: new Set(),
+    prevPlayHighlightLines: new Set(),
+    activeCursorLine: 1,
     isCompiling: false,
     checkDebounceTimer: null,
     checkAbortController: null,
+    saveDebounceTimer: null,
+    visualRafId: null,
+    lastHighlightedCode: null,
+    lastGutterSignature: null,
+    gutterLineNodes: [],
     lastCodeValue: "",
     lastRenderedCode: "",
     lastRenderedScene: "",
@@ -338,6 +345,9 @@
     // 8. Punctuation: (), [], {}, :, ,, .
     // 9. Whitespace
     const tokenRegex = /(#.*$)|("""[\s\S]*?"""|'''[\s\S]*?''')|([frbuFRBU]{0,2}(?:"(?:[^"\\\n]|\\.)*(?:"|$)|'(?:[^'\\\n]|\\.)*(?:'|$)))|(@[a-zA-Z_]\w*)|(\b0x[0-9a-fA-F]+\b|\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\b)|([a-zA-Z_]\w*)|([+\-*/%^&|~<>!=:]+)|([(),.\[\]{}])|(\s+)/gm;
+    // Sticky O(1) lookahead regexes avoid allocating code.slice(lastIndex) on every identifier
+    const nextSymRegex = /\s*([(=:])/y;
+    const eqCheckRegex = /\s*==/y;
 
     let html = "";
     let lastIndex = 0;
@@ -383,9 +393,14 @@
       } else if (number) {
         html += `<span class="tok-number">${escapeHtml(number)}</span>`;
       } else if (identifier) {
-        const remaining = code.slice(lastIndex);
-        const nextCharMatch = remaining.match(/^\s*([(=:])/);
+        nextSymRegex.lastIndex = lastIndex;
+        const nextCharMatch = nextSymRegex.exec(code);
         const nextSymbol = nextCharMatch ? nextCharMatch[1] : "";
+        let isEqOp = false;
+        if (nextSymbol === "=") {
+          eqCheckRegex.lastIndex = lastIndex;
+          isEqOp = eqCheckRegex.test(code);
+        }
 
         if (VSCODE_KEYWORDS.has(identifier)) {
           html += `<span class="tok-keyword">${escapeHtml(identifier)}</span>`;
@@ -395,7 +410,7 @@
           html += `<span class="tok-builtin-const">${escapeHtml(identifier)}</span>`;
         } else if (MANIM_COLOR_CONSTANTS.has(identifier)) {
           html += `<span class="tok-constant">${escapeHtml(identifier)}</span>`;
-        } else if (nextSymbol === "=" && !remaining.match(/^\s*==/)) {
+        } else if (nextSymbol === "=" && !isEqOp) {
           html += `<span class="tok-param">${escapeHtml(identifier)}</span>`;
         } else if (nextSymbol === "(") {
           if (/^[A-Z]/.test(identifier)) {
@@ -430,7 +445,11 @@
 
   function syncSyntaxHighlight() {
     if (!el.codeHighlightBody || !el.codeEditor) return;
-    el.codeHighlightBody.innerHTML = highlightPythonVSCode(el.codeEditor.value || "");
+    const code = el.codeEditor.value || "";
+    if (state.lastHighlightedCode !== code) {
+      el.codeHighlightBody.innerHTML = highlightPythonVSCode(code);
+      state.lastHighlightedCode = code;
+    }
     if (el.codeHighlight) {
       el.codeHighlight.scrollTop = el.codeEditor.scrollTop;
       el.codeHighlight.scrollLeft = el.codeEditor.scrollLeft;
@@ -447,12 +466,60 @@
     }
   }
 
+  function updateGutterLineClasses(newCursorLine = null) {
+    const nodes = state.gutterLineNodes;
+    if (!nodes || nodes.length === 0) return;
+
+    if (typeof newCursorLine === "number" && newCursorLine !== state.activeCursorLine) {
+      const prevNode = nodes[state.activeCursorLine - 1];
+      if (prevNode) prevNode.classList.remove("active-gutter-line");
+      const nextNode = nodes[newCursorLine - 1];
+      if (nextNode) nextNode.classList.add("active-gutter-line");
+      state.activeCursorLine = newCursorLine;
+    } else if (typeof newCursorLine === "number") {
+      const curNode = nodes[newCursorLine - 1];
+      if (curNode) curNode.classList.add("active-gutter-line");
+    }
+
+    for (const prevLn of state.prevPlayHighlightLines) {
+      if (!state.activeHighlightLines.has(prevLn)) {
+        const node = nodes[prevLn - 1];
+        if (node) {
+          node.classList.remove("gutter-play-active");
+          const markerEl = node.firstElementChild;
+          if (markerEl) markerEl.textContent = node.getAttribute("data-diag-marker") || "";
+        }
+      }
+    }
+    for (const activeLn of state.activeHighlightLines) {
+      const node = nodes[activeLn - 1];
+      if (node) {
+        node.classList.add("gutter-play-active");
+        const markerEl = node.firstElementChild;
+        if (markerEl && markerEl.textContent !== "▶") markerEl.textContent = "▶";
+      }
+    }
+    state.prevPlayHighlightLines = new Set(state.activeHighlightLines);
+  }
+
   function renderLineGutter() {
     const code = el.codeEditor.value || "";
     syncSyntaxHighlight();
-    const lines = code.split("\n");
-    const diagByLine = new Map();
 
+    let lineCount = 1;
+    for (let i = 0; i < code.length; i++) {
+      if (code.charCodeAt(i) === 10) lineCount++;
+    }
+    const diagSig = state.diagnostics.map((d) => `${d.line}:${d.severity}:${d.code}`).join("|");
+    const gutterSig = `${lineCount}::${diagSig}`;
+
+    if (state.lastGutterSignature === gutterSig && state.gutterLineNodes.length === lineCount) {
+      updateGutterLineClasses(state.activeCursorLine);
+      el.lineGutter.scrollTop = el.codeEditor.scrollTop;
+      return;
+    }
+
+    const diagByLine = new Map();
     for (const d of state.diagnostics) {
       const ln = Number(d.line || 1);
       const existing = diagByLine.get(ln);
@@ -461,39 +528,45 @@
       }
     }
 
-    const htmlParts = [];
-    for (let i = 1; i <= lines.length; i++) {
+    const htmlParts = new Array(lineCount);
+    for (let i = 1; i <= lineCount; i++) {
       const diag = diagByLine.get(i);
       const isPlayActive = state.activeHighlightLines.has(i);
       const classes = ["gutter-line"];
-      let marker = "";
+      let diagMarker = "";
       let title = `Dòng ${i}`;
 
       if (diag) {
         if (diag.severity === "error") {
           classes.push("gutter-error");
-          marker = "✕";
+          diagMarker = "✕";
         } else if (diag.severity === "warning") {
           classes.push("gutter-warning");
-          marker = "⚠";
+          diagMarker = "⚠";
         }
         title = `[${diag.code}] ${diag.title}: ${diag.message}`;
       }
-
-      if (isPlayActive) {
-        classes.push("gutter-play-active");
-        marker = "▶";
+      if (i === state.activeCursorLine) {
+        classes.push("active-gutter-line");
       }
 
-      htmlParts.push(
-        `<div class="${classes.join(" ")}" data-line="${i}" title="${escapeHtml(title)}">` +
-          `<span class="gutter-marker">${marker}</span>` +
+      let displayMarker = diagMarker;
+      if (isPlayActive) {
+        classes.push("gutter-play-active");
+        displayMarker = "▶";
+      }
+
+      htmlParts[i - 1] =
+        `<div class="${classes.join(" ")}" data-line="${i}" data-diag-marker="${diagMarker}" title="${escapeHtml(title)}">` +
+          `<span class="gutter-marker">${displayMarker}</span>` +
           `<span>${i}</span>` +
-        `</div>`
-      );
+        `</div>`;
     }
 
     el.lineGutter.innerHTML = htmlParts.join("");
+    state.gutterLineNodes = Array.from(el.lineGutter.children);
+    state.lastGutterSignature = gutterSig;
+    state.prevPlayHighlightLines = new Set(state.activeHighlightLines);
     el.lineGutter.scrollTop = el.codeEditor.scrollTop;
     if (el.codeHighlight) {
       el.codeHighlight.scrollTop = el.codeEditor.scrollTop;
@@ -503,16 +576,28 @@
 
   function updateCursorStatus() {
     const pos = el.codeEditor.selectionStart || 0;
-    const textUpToCursor = el.codeEditor.value.slice(0, pos);
-    const lines = textUpToCursor.split("\n");
-    const ln = lines.length;
-    const col = lines[lines.length - 1].length + 1;
+    const text = el.codeEditor.value || "";
+    let ln = 1;
+    let lastNewlineIdx = -1;
+    for (let i = 0; i < pos; i++) {
+      if (text.charCodeAt(i) === 10) {
+        ln++;
+        lastNewlineIdx = i;
+      }
+    }
+    const col = pos - lastNewlineIdx;
     el.cursorPosText.textContent = `Dòng ${ln}, Cột ${col}`;
+    updateGutterLineClasses(ln);
+  }
 
-    const gutterLines = el.lineGutter.querySelectorAll(".gutter-line");
-    gutterLines.forEach((gl) => {
-      const lineNum = Number(gl.getAttribute("data-line"));
-      gl.classList.toggle("active-gutter-line", lineNum === ln);
+  function scheduleEditorVisualSync() {
+    if (state.visualRafId !== null) return;
+    state.visualRafId = window.requestAnimationFrame(() => {
+      state.visualRafId = null;
+      const quickScene = detectSceneFromRegex(el.codeEditor.value);
+      el.sceneHeaderTitle.textContent = quickScene || t("playground.noSceneDetected");
+      renderLineGutter();
+      updateCursorStatus();
     });
   }
 
@@ -681,7 +766,7 @@
     el.timelineBeatsBar.querySelectorAll(".beat-chip").forEach((chip, idx) => {
       chip.classList.toggle("active", idx === beatIdx);
     });
-    renderLineGutter();
+    updateGutterLineClasses();
   }
 
   function handleVideoTimeUpdate() {
@@ -798,7 +883,23 @@
     return diffLines === 1;
   }
 
+  function compactRenderResult(res) {
+    if (!res || typeof res !== "object") return null;
+    const {
+      compiler_stdout: _dropStdout,
+      compiler_stderr: _dropStderr,
+      lowered_code: _dropLowered,
+      symbols: _dropSymbols,
+      ...slim
+    } = res;
+    return slim;
+  }
+
   function saveWorkspaceToStorage() {
+    if (state.saveDebounceTimer) {
+      clearTimeout(state.saveDebounceTimer);
+      state.saveDebounceTimer = null;
+    }
     try {
       if (!el.codeEditor) return;
       const code = el.codeEditor.value || "";
@@ -815,7 +916,7 @@
         lastRenderedCode: state.lastRenderedCode || "",
         lastRenderedScene: state.lastRenderedScene || "",
         lastRenderedQuality: state.lastRenderedQuality || "",
-        lastRenderedResult: state.lastRenderedResult || null,
+        lastRenderedResult: compactRenderResult(state.lastRenderedResult),
         savedAt: Date.now(),
       };
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
@@ -831,6 +932,16 @@
     } catch (err) {
       // Ignore storage quota errors in private mode
     }
+  }
+
+  function scheduleWorkspaceSave(delayMs = 180) {
+    if (state.saveDebounceTimer) {
+      clearTimeout(state.saveDebounceTimer);
+    }
+    state.saveDebounceTimer = setTimeout(() => {
+      state.saveDebounceTimer = null;
+      saveWorkspaceToStorage();
+    }, delayMs);
   }
 
   function loadWorkspaceFromStorage() {
@@ -1003,11 +1114,16 @@
 
       let data = jobPayload.result || null;
       let jobId = jobPayload.job_id;
-      let restartRetried = false;
+      let restartAttempts = 0;
+      const maxRestartRetries = 2;
+      const maxPollDurationMs = 300_000;
       const clientT0 = performance.now();
       let pollCount = 0;
 
       while (!jobPayload.done && jobId) {
+        if (performance.now() - clientT0 > maxPollDurationMs) {
+          throw new Error("Quá thời gian chờ kết xuất (300 giây). Vui lòng thử lại hoặc tối ưu cảnh dựng.");
+        }
         pollCount++;
         const pollDelay = pollCount <= 2 ? 300 : (pollCount <= 5 ? 600 : 1000);
         await new Promise((r) => setTimeout(r, pollDelay));
@@ -1018,27 +1134,41 @@
         }
 
         let statusPayload = null;
+        const pollController = new AbortController();
+        const pollTimeoutId = setTimeout(() => pollController.abort(), 12_000);
         try {
-          const pollResp = await fetch(`/api/compile/status/${encodeURIComponent(jobId)}`);
+          const pollResp = await fetch(`/api/compile/status/${encodeURIComponent(jobId)}`, {
+            signal: pollController.signal,
+          });
           const pollText = await pollResp.text();
           statusPayload = JSON.parse(pollText);
         } catch (pollErr) {
-          // Transient network blip during polling; continue polling
+          // Transient network blip or per-poll timeout; continue bounded polling
           continue;
+        } finally {
+          clearTimeout(pollTimeoutId);
         }
 
-        if (statusPayload.status === "not_found" && !restartRetried) {
-          restartRetried = true;
-          jobPayload = await startJob();
-          jobId = jobPayload.job_id;
-          if (jobPayload.done && jobPayload.result) {
-            data = jobPayload.result;
-            break;
+        if (statusPayload.status === "not_found") {
+          if (restartAttempts < maxRestartRetries) {
+            restartAttempts += 1;
+            jobPayload = await startJob();
+            jobId = jobPayload.job_id;
+            if (jobPayload.done && jobPayload.result) {
+              data = jobPayload.result;
+              break;
+            }
+            continue;
           }
-          continue;
+          throw new Error("Phiên biên dịch trên máy chủ đã bị đặt lại. Vui lòng thử Kết xuất lại.");
         }
 
         if (statusPayload.done) {
+          if (!statusPayload.result) {
+            throw new Error(
+              statusPayload.error || "Phiên kết xuất kết thúc nhưng không có dữ liệu đầu ra."
+            );
+          }
           data = statusPayload.result;
           break;
         }
@@ -1049,9 +1179,8 @@
       }
 
       applyCompilerResponse(data, true);
-      await Promise.all([refreshJobsHistory(), refreshSavedAnimations()]);
-
       el.videoRenderingOverlay.classList.add("hidden");
+      Promise.allSettled([refreshJobsHistory(), refreshSavedAnimations()]);
 
       if (data.ok && data.video_url) {
         state.lastRenderedCode = currentCode;
@@ -1431,18 +1560,17 @@
         el.codeHighlight.scrollTop = el.codeEditor.scrollTop;
         el.codeHighlight.scrollLeft = el.codeEditor.scrollLeft;
       }
-    });
+    }, { passive: true });
 
     el.codeEditor.addEventListener("input", () => {
       const nextCode = el.codeEditor.value;
       const prevCode = state.lastCodeValue;
       state.lastCodeValue = nextCode;
-      saveWorkspaceToStorage();
+      scheduleWorkspaceSave();
 
       const quickScene = detectSceneFromRegex(nextCode);
       el.sceneHeaderTitle.textContent = quickScene || t("playground.noSceneDetected");
-      renderLineGutter();
-      updateCursorStatus();
+      scheduleEditorVisualSync();
       clearTimeout(state.checkDebounceTimer);
 
       // Skip network AST check if user is only editing inside a single-line # comment
@@ -1472,9 +1600,8 @@
         el.codeEditor.value = val.substring(0, start) + "    " + val.substring(end);
         el.codeEditor.selectionStart = el.codeEditor.selectionEnd = start + 4;
         state.lastCodeValue = el.codeEditor.value;
-        saveWorkspaceToStorage();
-        renderLineGutter();
-        updateCursorStatus();
+        scheduleWorkspaceSave();
+        scheduleEditorVisualSync();
       }
     });
 
