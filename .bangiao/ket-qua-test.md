@@ -8,14 +8,13 @@ cd /Users/huyhoang/Downloads/manim-compiler-studio && /Users/huyhoang/.local/sha
 
 ## Kết Quả
 
-- Tổng số test: **42 tests**
-- Thời gian thực thi: **6.612s**
-- Trạng thái: **OK** (`42/42 PASS`, không bỏ qua test nào)
+- Tổng số test: **43 tests**
+- Thời gian thực thi: **7.750s**
+- Trạng thái: **OK** (`43/43 PASS`)
 
-## Ca Kiểm Thử Mới (`test_happy_path_unlimited_render_and_duration_support`)
+## Ca Kiểm Thử Mới (`test_happy_path_huggingface_docker_and_port_config`)
 
-1. Xác minh chữ ký mặc định `timeout_sec=None` trên `_run_manim_subprocess`, `compile_and_render`, và `start_async_compile_job`.
-2. Xác minh `_parse_optional_timeout()` giữ `None` khi không truyền hoặc truyền `0`/âm, chỉ bật timeout nếu có số dương tường minh.
-3. Chạy thực tế `_run_manim_subprocess(..., timeout_sec=None)` thành công (`exit code 0`, thu được `UNLIMITED_OK`).
-4. Xác minh [compiler/renderer.py](file:///Users/huyhoang/Downloads/manim-compiler-studio/compiler/renderer.py) không còn `max(300,` và [web/app.js](file:///Users/huyhoang/Downloads/manim-compiler-studio/web/app.js) không còn `maxPollDurationMs` / `300_000`.
-5. Xác minh [compiler/analyzer.py](file:///Users/huyhoang/Downloads/manim-compiler-studio/compiler/analyzer.py) và `auto_fix_manim_source` chấp nhận `run_time=900` và `self.wait(600)` hợp lệ (vẫn chặn giá trị âm/bằng 0 qua `MC008`).
+1. Kiểm tra YAML frontmatter trong [README.md](file:///Users/huyhoang/Downloads/manim-compiler-studio/README.md) có `sdk: docker` và `app_port: 8765`.
+2. Kiểm tra [Dockerfile](file:///Users/huyhoang/Downloads/manim-compiler-studio/Dockerfile) có `EXPOSE 8765`, `chmod -R a+rX /app`, `ENV HOME=/tmp`, `ENV MPLCONFIGDIR=/tmp/matplotlib`.
+3. Kiểm tra [`resolve_bind_config`](file:///Users/huyhoang/Downloads/manim-compiler-studio/server.py#L430-L439) xử lý chính xác mặc định `8765`, biến `PORT` của cloud host, ưu tiên `MANIM_STUDIO_PORT`, và fallback an toàn khi `PORT` không phải số.
+4. Kiểm tra quyền `+x` và chạy `bash -n` hợp lệ cho [deploy_huggingface.sh](file:///Users/huyhoang/Downloads/manim-compiler-studio/deploy_huggingface.sh) và [start_public.command](file:///Users/huyhoang/Downloads/manim-compiler-studio/start_public.command).

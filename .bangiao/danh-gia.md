@@ -1,15 +1,14 @@
 # Biên Bản Rà Soát & Ký Duyệt (Stage 4: Reviewer)
 
 ## Phạm Vi Kiểm Tra
-- `compiler/renderer.py`: `_run_manim_subprocess`, `compile_and_render`, `start_async_compile_job` bỏ giới hạn thời gian mặc định (`timeout_sec: int | None = None`), xoá công thức ép `max(300, ...)`.
-- `server.py`: thêm `_parse_optional_timeout` (xử lý an toàn `None`, `bool`, rỗng, số âm/chuỗi lỗi), bỏ mặc định `600` giây trên `/api/compile/start` và `/api/compile/render`.
-- `compiler/analyzer.py` & `compiler/diagnostics.py`: bỏ trần `> 300` / `> 60` giây trong kiểm tra `MC008` và `auto_fix_manim_source`.
-- `web/app.js`: bỏ `maxPollDurationMs = 300_000` để client chờ vô hạn đến khi `statusPayload.done === true`.
-- `tests/test_compiler.py`: cập nhật kiểm tra không còn giới hạn 300s và thêm `test_happy_path_unlimited_render_and_duration_support`.
+- [README.md](file:///Users/huyhoang/Downloads/manim-compiler-studio/README.md): khai báo YAML Hugging Face Spaces (`sdk: docker`, `app_port: 8765`).
+- [Dockerfile](file:///Users/huyhoang/Downloads/manim-compiler-studio/Dockerfile): tương thích UID `1000` (`HOME=/tmp`, `MPLCONFIGDIR=/tmp/matplotlib`, `XDG_CACHE_HOME=/tmp/cache`, `chmod -R a+rX /app`).
+- [server.py](file:///Users/huyhoang/Downloads/manim-compiler-studio/server.py): thêm `resolve_bind_config()` hỗ trợ `MANIM_STUDIO_PORT` và `PORT` env.
+- [deploy_huggingface.sh](file:///Users/huyhoang/Downloads/manim-compiler-studio/deploy_huggingface.sh) và [start_public.command](file:///Users/huyhoang/Downloads/manim-compiler-studio/start_public.command): kiểm tra quyền thực thi và `bash -n`.
 
 ## Kết Quả Rà Soát Độc Lập (`qwen_coder_review` MCP)
-- Đã kiểm chứng ngữ nghĩa `wait_timeout = None` khi `timeout_sec is None or timeout_sec <= 0` để `proc.communicate(timeout=None)` chờ Manim chạy xong hoàn toàn.
-- Bổ sung xử lý `bool` và `(TypeError, ValueError)` trong `_parse_optional_timeout()` theo gợi ý rà soát để tránh lỗi `500` nếu payload truyền giá trị sai kiểu.
-- Toàn bộ **42/42** test (`python -m unittest discover -s tests -v`) đạt **OK** trong `6.423s` sau lần chỉnh sửa cuối cùng.
+- Đã tiếp nhận góp ý về an toàn JSON payload khi gọi `https://huggingface.co/api/repos/create`: dùng `python3` `json.dumps(...)` thay cho nội suy chuỗi trong `curl`.
+- Giữ `chmod 700` cho `ASKPASS_FILE` để đảm bảo quyền thực thi của `GIT_ASKPASS` chỉ thuộc về owner và tự động xoá bằng `trap ... EXIT`.
+- Đã chạy lại toàn bộ **43/43** unit test (`6.109s`, `OK`) sau chỉnh sửa cuối.
 
 PHAN QUYET: CHOT

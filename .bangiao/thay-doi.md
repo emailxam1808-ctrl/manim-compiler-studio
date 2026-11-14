@@ -1,19 +1,18 @@
-# Nhật Ký Thi Công — Gỡ Bỏ Giới Hạn 300s (Stage 2: Coder)
+# Nhật Ký Thi Công — Cấu Hình Deploy Miễn Phí 24/7 Hugging Face Spaces & Trình Khởi Động (Stage 2: Coder)
 
-## Các Tập Tin Đã Chỉnh Sửa
+## Tập Tin Đã Tạo / Sửa Đổi
 
-1. **[web/app.js](file:///Users/huyhoang/Downloads/manim-compiler-studio/web/app.js)**
-   - Xoá `maxPollDurationMs = 300_000` và lỗi `"Quá thời gian chờ kết xuất (300 giây)..."`.
-   - Vòng lặp `while (!jobPayload.done && jobId)` chờ vô hạn tới khi server trả `done: true`, đồng thời cập nhật phụ đề trạng thái kèm `(không giới hạn thời gian)`.
-   - Giữ `AbortController` `15_000` ms cho riêng từng lượt HTTP fetch `/api/compile/status/<jobId>` để tránh treo kết nối đơn lẻ mà không ngắt tiến trình render.
+1. **[README.md](file:///Users/huyhoang/Downloads/manim-compiler-studio/README.md)**
+   - Bổ sung YAML frontmatter Hugging Face Spaces (`sdk: docker`, `app_port: 8765`, `title: Ghet Manim Nhung Phai Hoc`, `pinned: false`) và hướng dẫn deploy.
 
-2. **[compiler/renderer.py](file:///Users/huyhoang/Downloads/manim-compiler-studio/compiler/renderer.py)**
-   - `_run_manim_subprocess(..., timeout_sec: int | None = None)`: chỉ truyền timeout cho `proc.communicate` khi `timeout_sec > 0`, còn `None` (mặc định) thì chờ vô hạn.
-   - Đổi mặc định `compile_and_render(..., timeout_sec: int | None = None)` và `start_async_compile_job(..., timeout_sec: int | None = None)`.
-   - Xoá hoàn toàn công thức `effective_timeout = max(300, ...)`, để `effective_timeout = None` theo mặc định.
+2. **[Dockerfile](file:///Users/huyhoang/Downloads/manim-compiler-studio/Dockerfile)**
+   - Bổ sung `ENV HOME=/tmp`, `ENV MPLCONFIGDIR=/tmp/matplotlib`, `ENV XDG_CACHE_HOME=/tmp/cache` và `chmod -R a+rX /app` để tương thích với container chạy UID `1000` trên Hugging Face Spaces.
 
 3. **[server.py](file:///Users/huyhoang/Downloads/manim-compiler-studio/server.py)**
-   - Thêm helper `_parse_optional_timeout(raw_val)` và dùng cho `/api/compile/start` và `/api/compile/render` (`/api/playground/render`, `/api/public/compile`), không còn ép mặc định `600` giây.
+   - Thêm hàm `resolve_bind_config()` hỗ trợ ưu tiên `MANIM_STUDIO_PORT`, kế đến `PORT` của cloud host, mặc định `8765`.
 
-4. **[compiler/analyzer.py](file:///Users/huyhoang/Downloads/manim-compiler-studio/compiler/analyzer.py) & [compiler/diagnostics.py](file:///Users/huyhoang/Downloads/manim-compiler-studio/compiler/diagnostics.py)**
-   - Gỡ bỏ giới hạn trần `> 300` giây của `MC008` đối với `run_time`, `self.wait()`, camera `run_time` và trần `> 60` giây trong `auto_fix_manim_source`, chỉ kiểm tra giá trị `<= 0`.
+4. **[deploy_huggingface.sh](file:///Users/huyhoang/Downloads/manim-compiler-studio/deploy_huggingface.sh)** (đã cấp quyền `+x`)
+   - Script đẩy tự động lên Hugging Face Docker Space qua REST API (`/api/whoami-v2`, `/api/repos/create`) và `GIT_ASKPASS` tạm thời (không lưu token vào git config hay lịch sử shell).
+
+5. **[start_public.command](file:///Users/huyhoang/Downloads/manim-compiler-studio/start_public.command)** (đã cấp quyền `+x`)
+   - Script khởi động nhanh trên macOS: mở `server.py` tại cổng `8765` kèm `cloudflared tunnel` miễn phí.

@@ -426,9 +426,20 @@ def create_server(host: str = "0.0.0.0", port: int = 8765) -> ManimHTTPServer:
     return ManimHTTPServer((host, port), ManimCompilerRequestHandler)
 
 
+def resolve_bind_config(environ: Any = None) -> tuple[str, int]:
+    """Resolve bind host and port across local, Hugging Face Spaces (8765), and cloud PORT envs."""
+    env = os.environ if environ is None else environ
+    host = str(env.get("MANIM_STUDIO_HOST") or "0.0.0.0")
+    raw_port = env.get("MANIM_STUDIO_PORT") or env.get("PORT") or "8765"
+    try:
+        port = int(raw_port)
+    except (TypeError, ValueError):
+        port = 8765
+    return host, port
+
+
 if __name__ == "__main__":
-    host = os.environ.get("MANIM_STUDIO_HOST", "0.0.0.0")
-    port = int(os.environ.get("MANIM_STUDIO_PORT", "8765"))
+    host, port = resolve_bind_config()
     httpd = create_server(host, port)
     print(f"AnimG 1080p Unlimited Playground listening on http://{host}:{port} ({MANIM_VERSION_STR})")
     httpd.serve_forever()

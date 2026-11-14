@@ -37,7 +37,13 @@ from compiler.renderer import (
     needs_vietnamese_tex,
     start_async_compile_job,
 )
-from server import PROJECT_ROOT, ManimHTTPServer, _parse_optional_timeout, create_server
+from server import (
+    PROJECT_ROOT,
+    ManimHTTPServer,
+    _parse_optional_timeout,
+    create_server,
+    resolve_bind_config,
+)
 
 
 class TestManimStrictCompiler(unittest.TestCase):
@@ -1234,6 +1240,34 @@ class LongLectureScene(Scene):
         fixed = auto_fix_manim_source(long_code)
         self.assertIn("run_time=900", fixed["fixed_code"])
         self.assertIn("self.wait(600)", fixed["fixed_code"])
+
+    def test_happy_path_huggingface_docker_and_port_config(self) -> None:
+        """Verify Hugging Face Spaces Docker config, UID-1000 container permissions, PORT env resolution, and deploy scripts."""
+        readme = (PROJECT_ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertTrue(readme.startswith("---\n"))
+        self.assertIn("sdk: docker", readme)
+        self.assertIn("app_port: 8765", readme)
+
+        dockerfile = (PROJECT_ROOT / "Dockerfile").read_text(encoding="utf-8")
+        self.assertIn("EXPOSE 8765", dockerfile)
+        self.assertIn("chmod -R a+rX /app", dockerfile)
+        self.assertIn("ENV HOME=/tmp", dockerfile)
+        self.assertIn("ENV MPLCONFIGDIR=/tmp/matplotlib", dockerfile)
+
+        self.assertEqual(resolve_bind_config({}), ("0.0.0.0", 8765))
+        self.assertEqual(resolve_bind_config({"PORT": "7860"}), ("0.0.0.0", 7860))
+        self.assertEqual(
+            resolve_bind_config({"MANIM_STUDIO_HOST": "127.0.0.1", "MANIM_STUDIO_PORT": "9001", "PORT": "7860"}),
+            ("127.0.0.1", 9001),
+        )
+        self.assertEqual(resolve_bind_config({"PORT": "not-a-number"}), ("0.0.0.0", 8765))
+
+        for script_name in ("deploy_huggingface.sh", "start_public.command"):
+            script_path = PROJECT_ROOT / script_name
+            self.assertTrue(script_path.is_file())
+            self.assertTrue(os.access(script_path, os.X_OK))
+            chk = subprocess.run(["bash", "-n", str(script_path)], capture_output=True, text=True)
+            self.assertEqual(chk.returncode, 0, msg=chk.stderr)
 
 
 if __name__ == "__main__":

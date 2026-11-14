@@ -22,10 +22,13 @@ COPY server.py /app/server.py
 # Create persistent storage directories and pre-warm default template + TeX cache
 RUN mkdir -p /app/saved_animations /app/.manim_builds/_shared_tex_cache/Tex /app/.manim_builds/_shared_tex_cache/texts && \
     python -c "from compiler import MANIM_TEMPLATES, compile_and_render; compile_and_render(MANIM_TEMPLATES[0]['code'], scene_name=MANIM_TEMPLATES[0]['scene_name'], quality='low'); compile_and_render(MANIM_TEMPLATES[0]['code'], scene_name=MANIM_TEMPLATES[0]['scene_name'], quality='high')" && \
+    chmod -R a+rX /app && \
     chmod -R 777 /app/saved_animations /app/.manim_builds
 
+ENV HOME=/tmp
+ENV MPLCONFIGDIR=/tmp/matplotlib
+ENV XDG_CACHE_HOME=/tmp/cache
 ENV MANIM_STUDIO_HOST=0.0.0.0
-ENV MANIM_STUDIO_PORT=8765
 ENV PYTHONUNBUFFERED=1
 
 EXPOSE 8765
