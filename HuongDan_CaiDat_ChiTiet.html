@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hướng Dẫn Cài Đặt & Sử Dụng - Manim Studio (Windows &amp; macOS)</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 28px 16px 48px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+      background: #14181f;
+      color: #e6edf3;
+      line-height: 1.65;
+    }
+    .container {
+      max-width: 860px;
+      margin: 0 auto;
+    }
+    .card {
+      background: #1d232d;
+      border: 1px solid #30363d;
+      border-radius: 10px;
+      padding: 22px 24px;
+      margin-bottom: 18px;
+    }
+    h1 {
+      margin: 0 0 8px;
+      font-size: 24px;
+      color: #ffffff;
+    }
+    h2 {
+      margin: 0 0 12px;
+      font-size: 18px;
+      color: #58a6ff;
+    }
+    .badge {
+      display: inline-block;
+      background: #1f6feb;
+      color: #ffffff;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 3px 10px;
+      border-radius: 999px;
+      margin-bottom: 10px;
+    }
+    .warn {
+      background: #2b2113;
+      border-left: 4px solid #d29922;
+      padding: 12px 14px;
+      border-radius: 6px;
+      margin: 12px 0;
+    }
+    .tip {
+      background: #13251d;
+      border-left: 4px solid #3fb950;
+      padding: 12px 14px;
+      border-radius: 6px;
+      margin: 12px 0;
+    }
+    code, pre {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      background: #0d1117;
+      border: 1px solid #30363d;
+      border-radius: 6px;
+    }
+    code { padding: 2px 6px; font-size: 13px; color: #79c0ff; }
+    pre {
+      padding: 12px 14px;
+      overflow-x: auto;
+      font-size: 13px;
+      color: #c9d1d9;
+      margin: 10px 0;
+    }
+    ol, ul { padding-left: 22px; margin: 8px 0; }
+    li { margin-bottom: 7px; }
+    strong { color: #ffffff; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="card">
+      <div class="badge">WINDOWS 10/11 &amp; MACOS (INTEL / APPLE SILICON)</div>
+      <h1>Hướng Dẫn Cài Đặt &amp; Mở Manim Studio (1-Click)</h1>
+      <p>Công cụ chạy hoàn toàn trên máy tính cá nhân của bạn (tự bật server nội bộ tại <code>http://127.0.0.1:8765/vi/playground</code>), xuất video <strong>Full HD 1080p không giới hạn thời lượng</strong> và <strong>không cần bật máy chủ từ xa</strong>.</p>
+      <div class="warn">
+        <strong>QUAN TRỌNG TRƯỚC KHI CHẠY:</strong><br />
+        Sau khi tải file <code>Manim-Studio-Tool-Win-Mac.zip</code> từ Google Drive về máy, bạn <strong>BẮT BUỘC PHẢI GIẢI NÉN</strong> toàn bộ thư mục <code>Manim-Studio-Tool</code> ra ngoài (ví dụ ra Desktop hoặc Downloads) trước khi mở. Không bấm chạy trực tiếp bên trong file <code>.zip</code>!
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>A. Dành cho máy WINDOWS (10 / 11)</h2>
+      <ol>
+        <li>Mở thư mục <code>Manim-Studio-Tool</code> vừa giải nén.</li>
+        <li>Nhấp đúp vào file <strong><code>Chay_Windows.bat</code></strong>.</li>
+        <li>Nếu Windows hiện bảng cảnh báo xanh <em>"Windows protected your PC"</em>: bấm <strong>More info</strong> → <strong>Run anyway</strong>.</li>
+        <li>Nếu máy chưa cài Python: màn hình đen sẽ tự gọi <code>winget</code> cài Python 3.12 (hoặc mở trang <code>python.org/downloads</code>; khi cài nhớ tick ô <strong>"Add python.exe to PATH"</strong>, cài xong nhấp đúp lại <code>Chay_Windows.bat</code>).</li>
+        <li><strong>Lần chạy đầu tiên (~2–5 phút):</strong> Công cụ tự tạo môi trường <code>.venv</code> và tự tải <code>Manim</code> + <code>FFmpeg</code>.</li>
+        <li>Khi cài xong, trình duyệt sẽ <strong>tự động mở</strong> tới <code>http://127.0.0.1:8765/vi/playground</code>. Từ lần thứ 2 trở đi chỉ mất 1–2 giây!</li>
+      </ol>
+    </div>
+
+    <div class="card">
+      <h2>B. Dành cho máy MAC (Intel / Apple Silicon M1–M4)</h2>
+      <ol>
+        <li>Nhấp đúp vào file <code>Manim-Studio-Tool-Win-Mac.zip</code> để giải nén ra thư mục <code>Manim-Studio-Tool</code>.</li>
+        <li>Nhấp đúp vào file <strong><code>Chay_Mac.command</code></strong>.</li>
+        <li><strong>Nếu macOS hiện bảng chặn "Apple không thể xác minh... Chay_Mac.command":</strong>
+          <ul>
+            <li><strong>Bước 1:</strong> Bấm nút <strong>Xong</strong> *(tuyệt đối KHÔNG bấm "Chuyển vào Thùng rác")*.</li>
+            <li><strong>Bước 2:</strong> Mở <strong>Cài đặt hệ thống (System Settings)</strong> → <strong>Quyền riêng tư &amp; Bảo mật (Privacy &amp; Security)</strong>.</li>
+            <li><strong>Bước 3:</strong> Kéo xuống cuối trang, ngay dòng thông báo <em>"Chay_Mac.command đã bị chặn..."</em> → bấm <strong>Vẫn mở (Open Anyway)</strong> → nhập mật khẩu / Touch ID → bấm <strong>Vẫn mở</strong> thêm lần nữa. <em>(Chỉ làm 1 lần duy nhất!)</em></li>
+          </ul>
+        </li>
+        <li><strong>Hoặc dùng cách 1 dòng trong Terminal (nhanh nhất, bỏ qua bảng chặn trên):</strong>
+          <p>Chuột phải vào thư mục <code>Manim-Studio-Tool</code> → <em>Services / New Terminal at Folder</em> (hoặc mở Terminal gõ <code>cd </code> rồi kéo thư mục vào Terminal) và dán lệnh sau:</p>
+          <pre>xattr -dr com.apple.quarantine . &amp;&amp; chmod +x Chay_Mac.command &amp;&amp; ./Chay_Mac.command</pre>
+        </li>
+        <li>Lần đầu chạy trên Mac trắng nếu chưa có thư viện đồ họa Cairo/Pango: hãy cài Homebrew từ <code>brew.sh</code> (script sẽ tự gọi <code>brew install cairo pango pkg-config ffmpeg</code> nếu có sẵn Homebrew) hoặc Python tại <code>python.org/downloads/macos</code>.</li>
+        <li>Khi xong, trình duyệt tự động mở <code>http://127.0.0.1:8765/vi/playground</code>.</li>
+      </ol>
+    </div>
+
+    <div class="card">
+      <h2>C. Lưu ý khi sử dụng &amp; Câu hỏi thường gặp</h2>
+      <ul>
+        <li><strong>Giữ cửa sổ dòng lệnh mở khi dùng:</strong> Thu nhỏ cửa sổ Terminal / Command Prompt xuống thanh tác vụ khi đang dựng video; đóng cửa sổ (hoặc nhấn <code>Ctrl + C</code>) khi muốn tắt công cụ.</li>
+        <li><strong>Công thức Toán LaTeX:</strong> Hoạt động ngay lập tức mà <strong>không cần cài MiKTeX / MacTeX (nặng vài GB)</strong> nhờ trình biên dịch tích hợp cơ chế hạ bậc Unicode thông minh (<code>MC011</code>). Nếu máy bạn có sẵn TinyTeX/MiKTeX, công cụ sẽ tự nhận diện dùng TeX gốc.</li>
+        <li><strong>Đã mở nhưng lỡ tắt tab trình duyệt:</strong> Nhấp đúp lại file chạy hoặc mở thẳng địa chỉ <code>http://127.0.0.1:8765/vi/playground</code>.</li>
+      </ul>
+      <div class="tip">
+        Mọi tệp video <code>.mp4</code> và mã <code>.py</code> xuất ra được lưu ngay trong thư mục <code>saved_animations/</code> nằm bên trong thư mục công cụ trên máy bạn.
+      </div>
+    </div>
+  </div>
+</body>
+</html>

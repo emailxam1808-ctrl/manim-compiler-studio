@@ -115,6 +115,44 @@ def find_ready_python(root: Path) -> str | None:
     return None
 
 
+def _ensure_macos_cairo_deps() -> dict[str, str]:
+    """Ensure Homebrew Cairo/Pango/pkg-config are visible (and auto-installed via brew if missing) on macOS."""
+    env = os.environ.copy()
+    if sys.platform != "darwin":
+        return env
+
+    extra_bins = ["/opt/homebrew/bin", "/usr/local/bin"]
+    cur_parts = [p for p in env.get("PATH", "").split(os.pathsep) if p]
+    for b in reversed(extra_bins):
+        if os.path.isdir(b) and b not in cur_parts:
+            cur_parts.insert(0, b)
+    env["PATH"] = os.pathsep.join(cur_parts)
+
+    pkg_dirs = [
+        "/opt/homebrew/opt/cairo/lib/pkgconfig",
+        "/opt/homebrew/opt/pango/lib/pkgconfig",
+        "/opt/homebrew/lib/pkgconfig",
+        "/usr/local/lib/pkgconfig",
+    ]
+    existing_pkg = [p for p in pkg_dirs if os.path.isdir(p)]
+    if existing_pkg:
+        cur_pkg = env.get("PKG_CONFIG_PATH", "")
+        env["PKG_CONFIG_PATH"] = os.pathsep.join([*existing_pkg, *([cur_pkg] if cur_pkg else [])])
+
+    pkg_config = shutil.which("pkg-config", path=env["PATH"])
+    cairo_ok = False
+    if pkg_config:
+        probe = subprocess.run([pkg_config, "--exists", "cairo"], env=env, capture_output=True)
+        cairo_ok = probe.returncode == 0
+
+    if not cairo_ok:
+        brew = shutil.which("brew", path=env["PATH"])
+        if brew:
+            print("[macOS] Dang cai thu vien do hoa Cairo/Pango/FFmpeg qua Homebrew (chi lan dau)...", flush=True)
+            subprocess.run([brew, "install", "cairo", "pango", "pkg-config", "ffmpeg"], env=env, check=False)
+    return env
+
+
 def _bootstrap_venv(root: Path) -> str:
     """Create local .venv and install Manim + imageio-ffmpeg on first run."""
     if sys.version_info < (3, 9):
@@ -128,9 +166,11 @@ def _bootstrap_venv(root: Path) -> str:
         print("[1/3] Dang tao moi truong ao cuc bo (.venv)...", flush=True)
         subprocess.run([sys.executable, "-m", "venv", str(venv_dir)], check=True)
 
+    pip_env = _ensure_macos_cairo_deps()
     print("[2/3] Dang cai dat Manim CE va FFmpeg tich hop (lan dau co the mat 2-5 phut)...", flush=True)
     subprocess.run(
         [str(venv_py), "-m", "pip", "install", "--upgrade", "pip", "setuptools", "wheel"],
+        env=pip_env,
         check=True,
     )
 
@@ -141,7 +181,7 @@ def _bootstrap_venv(root: Path) -> str:
         else [str(venv_py), "-m", "pip", "install", "manim>=0.18.0", "imageio-ffmpeg>=0.5.1"]
     )
     try:
-        subprocess.run(install_cmd, check=True)
+        subprocess.run(install_cmd, env=pip_env, check=True)
     except subprocess.CalledProcessError as exc:
         if sys.platform == "darwin":
             print(

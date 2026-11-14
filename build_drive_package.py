@@ -15,6 +15,7 @@ BUNDLE_FILES = (
     "Chay_Windows.bat",
     "Chay_Mac.command",
     "HuongDan_CaiDat_Va_SuDung.txt",
+    "HuongDan_CaiDat_ChiTiet.html",
     "launch_studio.py",
     "server.py",
     "requirements.txt",

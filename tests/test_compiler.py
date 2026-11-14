@@ -1354,6 +1354,7 @@ class LongLectureScene(Scene):
                     "Manim-Studio-Tool/Chay_Windows.bat",
                     "Manim-Studio-Tool/Chay_Mac.command",
                     "Manim-Studio-Tool/HuongDan_CaiDat_Va_SuDung.txt",
+                    "Manim-Studio-Tool/HuongDan_CaiDat_ChiTiet.html",
                     "Manim-Studio-Tool/launch_studio.py",
                     "Manim-Studio-Tool/server.py",
                     "Manim-Studio-Tool/requirements.txt",
