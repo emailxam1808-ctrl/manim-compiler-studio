@@ -65,6 +65,8 @@ def _run_manim_subprocess(
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             start_new_session=(os.name != "nt"),
         )
         try:
@@ -410,22 +412,44 @@ MANIM_RUNTIME_LAUNCHER = (
 VIETNAMESE_TEX_LAUNCHER = MANIM_RUNTIME_LAUNCHER
 
 
+def _is_executable_file(path_str: str) -> bool:
+    """Return True if path_str points to a runnable file on Windows or POSIX."""
+    if not path_str or not os.path.isfile(path_str):
+        return False
+    if os.name == "nt":
+        return True
+    return os.access(path_str, os.X_OK)
+
+
 @functools.lru_cache(maxsize=4)
 def resolve_manim_python(manim_bin: str) -> str:
     """Locate the Python interpreter associated with the Manim executable."""
-    sibling = Path(manim_bin).with_name("python")
-    if sibling.is_file() and os.access(sibling, os.X_OK):
-        return str(sibling)
-    sibling3 = Path(manim_bin).with_name("python3")
-    if sibling3.is_file() and os.access(sibling3, os.X_OK):
-        return str(sibling3)
+    manim_path = Path(manim_bin)
+    candidates_roots = [manim_path]
     try:
-        with open(manim_bin, "rb") as f:
-            first_line = f.readline().decode("utf-8", errors="ignore").strip()
-        if first_line.startswith("#!"):
-            shebang = first_line[2:].strip().split()
-            if shebang and os.path.isfile(shebang[0]) and os.access(shebang[0], os.X_OK):
-                return shebang[0]
+        resolved = manim_path.resolve()
+        if resolved != manim_path:
+            candidates_roots.append(resolved)
+    except Exception:
+        pass
+
+    for root in candidates_roots:
+        for py_name in ("python.exe", "python", "python3.exe", "python3"):
+            sibling = root.with_name(py_name)
+            if _is_executable_file(str(sibling)):
+                return str(sibling)
+
+    if manim_path.name.lower() in {"python", "python3", "python.exe", "python3.exe"} and _is_executable_file(manim_bin):
+        return manim_bin
+
+    try:
+        if manim_path.suffix.lower() not in {".exe", ".dll"}:
+            with open(manim_bin, "rb") as f:
+                first_line = f.readline(512).decode("utf-8", errors="ignore").strip()
+            if first_line.startswith("#!"):
+                shebang = first_line[2:].strip().split()
+                if shebang and _is_executable_file(shebang[0]):
+                    return shebang[0]
     except Exception:
         pass
     return sys.executable
@@ -478,17 +502,84 @@ def find_rendered_mp4(media_dir: Path, target_scene: str, fps: int = 30) -> Path
 
 @functools.lru_cache(maxsize=4)
 def resolve_manim_executable() -> str:
-    """Locate the installed Manim CE executable."""
+    """Locate the installed Manim CE executable across Windows, macOS, and Linux."""
+    exe_dir = Path(sys.executable).parent
+    exe_resolved_dir = Path(sys.executable).resolve().parent
+    repo_root = Path(__file__).resolve().parent.parent
     candidates = [
         os.environ.get("MANIM_EXECUTABLE", ""),
+        str(exe_dir / "manim.exe"),
+        str(exe_dir / "manim"),
+        str(exe_resolved_dir / "manim.exe"),
+        str(exe_resolved_dir / "manim"),
+        str(repo_root / ".venv" / "Scripts" / "manim.exe"),
+        str(repo_root / ".venv" / "bin" / "manim"),
         str(Path.home() / ".local" / "share" / "mamba" / "envs" / "manim" / "bin" / "manim"),
         str(Path.home() / ".local" / "bin" / "manim"),
         shutil.which("manim") or "",
+        shutil.which("manim.exe") or "",
     ]
     for candidate in candidates:
-        if candidate and os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+        if _is_executable_file(candidate):
             return candidate
+    try:
+        import importlib.util
+
+        if importlib.util.find_spec("manim") is not None:
+            return sys.executable
+    except Exception:
+        pass
     raise FileNotFoundError("Manim executable not found on system.")
+
+
+def _build_manim_subprocess_env(
+    manim_bin: str,
+    manim_python: str,
+    effective_code: str,
+    has_tex: bool,
+    base_env: dict[str, str] | None = None,
+    path_sep: str | None = None,
+) -> dict[str, str]:
+    """Build cross-platform subprocess env for Manim, TeX, and bundled ffmpeg."""
+    env = dict(os.environ if base_env is None else base_env)
+    sep = os.pathsep if path_sep is None else path_sep
+    is_win = os.name == "nt" or str(env.get("OS", "")).lower().startswith("windows")
+
+    candidates: list[str] = [
+        str(Path(manim_python).parent),
+        str(Path(manim_bin).parent),
+    ]
+    if is_win:
+        appdata = env.get("APPDATA", "")
+        localappdata = env.get("LOCALAPPDATA", "")
+        if appdata:
+            candidates.append(str(Path(appdata) / "TinyTeX" / "bin" / "windows"))
+        if localappdata:
+            candidates.append(str(Path(localappdata) / "Programs" / "MiKTeX" / "miktex" / "bin" / "x64"))
+        candidates.append(r"C:\Program Files\MiKTeX\miktex\bin\x64")
+    else:
+        candidates.extend([
+            str(Path.home() / "Library" / "TinyTeX" / "bin" / "universal-darwin"),
+            str(Path.home() / ".TinyTeX" / "bin" / "x86_64-linux"),
+            str(Path.home() / ".local" / "share" / "mamba" / "envs" / "manim" / "bin"),
+            str(Path.home() / ".local" / "bin"),
+            "/opt/homebrew/bin",
+            "/usr/local/bin",
+        ])
+
+    existing_parts = [p for p in env.get("PATH", os.defpath).split(sep) if p]
+    merged: list[str] = []
+    seen: set[str] = set()
+    for part in [*candidates, *existing_parts]:
+        if part and part not in seen:
+            seen.add(part)
+            merged.append(part)
+    env["PATH"] = sep.join(merged)
+    env.setdefault("PYTHONUTF8", "1")
+    env.setdefault("PYTHONIOENCODING", "utf-8")
+    if has_tex and needs_vietnamese_tex(effective_code):
+        env["MANIM_VIETNAMESE_TEX"] = "1"
+    return env
 
 
 def _canonicalize_code_for_cache(code: str, scene_name: str | None = None) -> str:
@@ -796,15 +887,8 @@ def compile_and_render(
 
         script_path.write_text(effective_code, encoding="utf-8")
 
-        env = os.environ.copy()
-        tinytex_bin = str(Path.home() / "Library" / "TinyTeX" / "bin" / "universal-darwin")
-        mamba_bin = str(Path.home() / ".local" / "share" / "mamba" / "envs" / "manim" / "bin")
-        local_bin = str(Path.home() / ".local" / "bin")
-        env["PATH"] = f"{tinytex_bin}:{mamba_bin}:{local_bin}:{env.get('PATH', '/usr/bin:/bin')}"
-        if has_tex and needs_vietnamese_tex(effective_code):
-            env["MANIM_VIETNAMESE_TEX"] = "1"
-
         manim_python = resolve_manim_python(manim_bin)
+        env = _build_manim_subprocess_env(manim_bin, manim_python, effective_code, has_tex)
         cmd = [
             manim_python,
             "-c",

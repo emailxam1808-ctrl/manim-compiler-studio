@@ -1286,6 +1286,113 @@ class LongLectureScene(Scene):
         self.assertIn("ClawCloud Run", readme)
         self.assertIn("8765", readme)
 
+    def test_happy_path_cross_platform_portable_tool_and_zip_builder(self) -> None:
+        """Verify Windows/macOS portability helpers, 1-click launchers, and clean Drive ZIP bundle."""
+        import json
+        import socket
+        import tempfile
+        import zipfile
+
+        import build_drive_package
+        import launch_studio
+        from compiler.renderer import _build_manim_subprocess_env, resolve_manim_python
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            win_scripts = tmp_path / ".venv" / "Scripts"
+            win_scripts.mkdir(parents=True)
+            fake_win_manim = win_scripts / "manim.exe"
+            fake_win_python = win_scripts / "python.exe"
+            fake_win_manim.write_bytes(b"MZfake-pe-header")
+            fake_win_python.write_bytes(b"MZfake-python-exe")
+            if os.name != "nt":
+                os.chmod(fake_win_python, 0o755)
+            self.assertEqual(resolve_manim_python(str(fake_win_manim)), str(fake_win_python))
+
+            win_env = _build_manim_subprocess_env(
+                manim_bin=str(fake_win_manim),
+                manim_python=str(fake_win_python),
+                effective_code='Tex("Xin chào")',
+                has_tex=True,
+                base_env={
+                    "OS": "Windows_NT",
+                    "PATH": r"C:\Windows\System32;C:\Program Files\Python312",
+                    "APPDATA": r"C:\Users\Friend\AppData\Roaming",
+                    "LOCALAPPDATA": r"C:\Users\Friend\AppData\Local",
+                },
+                path_sep=";",
+            )
+            win_parts = win_env["PATH"].split(";")
+            self.assertEqual(win_parts[0], str(win_scripts))
+            self.assertTrue(any("TinyTeX" in p and "windows" in p for p in win_parts))
+            self.assertTrue(any("MiKTeX" in p for p in win_parts))
+            self.assertEqual(win_env["PYTHONUTF8"], "1")
+            self.assertEqual(win_env["MANIM_VIETNAMESE_TEX"], "1")
+
+            win_layout = launch_studio.venv_layout(tmp_path, is_windows=True)
+            mac_layout = launch_studio.venv_layout(tmp_path, is_windows=False)
+            self.assertTrue(str(win_layout[1]).endswith(os.path.join("Scripts", "python.exe")))
+            self.assertTrue(str(mac_layout[1]).endswith(os.path.join("bin", "python")))
+
+            # Verify port scanner skips an occupied non-studio socket cleanly
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as blocker:
+                blocker.bind(("127.0.0.1", 0))
+                blocker.listen(1)
+                busy_port = blocker.getsockname()[1]
+                picked_port, already_running = launch_studio.pick_launch_port("127.0.0.1", busy_port)
+                self.assertFalse(already_running)
+                self.assertGreater(picked_port, busy_port)
+
+            out_zip = tmp_path / "Manim-Studio-Test.zip"
+            zip_path, members = build_drive_package.build_zip_package(output_zip=out_zip)
+            self.assertTrue(zip_path.is_file())
+            self.assertGreater(len(members), 10)
+            with zipfile.ZipFile(zip_path, "r") as zf:
+                self.assertIsNone(zf.testzip())
+                names = set(zf.namelist())
+                for req in (
+                    "Manim-Studio-Tool/Chay_Windows.bat",
+                    "Manim-Studio-Tool/Chay_Mac.command",
+                    "Manim-Studio-Tool/HuongDan_CaiDat_Va_SuDung.txt",
+                    "Manim-Studio-Tool/launch_studio.py",
+                    "Manim-Studio-Tool/server.py",
+                    "Manim-Studio-Tool/requirements.txt",
+                    "Manim-Studio-Tool/compiler/renderer.py",
+                    "Manim-Studio-Tool/web/index.html",
+                    "Manim-Studio-Tool/web/app.js",
+                    "Manim-Studio-Tool/web/styles.css",
+                ):
+                    self.assertIn(req, names)
+
+                for bad_fragment in (".git/", ".bangiao/", ".manim_builds/", "saved_animations/", "__pycache__/", ".DS_Store", ".venv/"):
+                    self.assertFalse(any(bad_fragment in n for n in names), msg=f"Unexpected cache/secret entry matching {bad_fragment}")
+
+                bat_bytes = zf.read("Manim-Studio-Tool/Chay_Windows.bat")
+                self.assertIn(b"\r\n", bat_bytes)
+                mac_info = zf.getinfo("Manim-Studio-Tool/Chay_Mac.command")
+                self.assertEqual((mac_info.external_attr >> 16) & 0o777, 0o755)
+                for member_name in names:
+                    raw = zf.read(member_name)
+                    self.assertNotIn(b"ghp_", raw)
+                    self.assertNotIn(b"hf_ASes", raw)
+
+        mac_cmd = PROJECT_ROOT / "Chay_Mac.command"
+        self.assertTrue(mac_cmd.is_file())
+        self.assertTrue(os.access(mac_cmd, os.X_OK))
+        chk_mac = subprocess.run(["bash", "-n", str(mac_cmd)], capture_output=True, text=True)
+        self.assertEqual(chk_mac.returncode, 0, msg=chk_mac.stderr)
+
+        dry = subprocess.run(
+            [sys.executable, str(PROJECT_ROOT / "launch_studio.py"), "--dry-run"],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(dry.returncode, 0, msg=dry.stderr)
+        json_start = dry.stdout.find("{")
+        self.assertGreaterEqual(json_start, 0, msg=dry.stdout)
+        parsed = json.loads(dry.stdout[json_start:])
+        self.assertTrue(parsed["url"].startswith("http://127.0.0.1:"))
+
 
 if __name__ == "__main__":
     unittest.main()

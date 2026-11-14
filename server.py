@@ -438,8 +438,49 @@ def resolve_bind_config(environ: Any = None) -> tuple[str, int]:
     return host, port
 
 
+def main(argv: list[str] | None = None) -> int:
+    import argparse
+    import sys
+    import threading
+    import webbrowser
+
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
+
+    default_host, default_port = resolve_bind_config()
+    parser = argparse.ArgumentParser(description="Manim Studio Local Server")
+    parser.add_argument("--host", default=default_host, help="Bind host address")
+    parser.add_argument("--port", type=int, default=default_port, help="Bind TCP port")
+    parser.add_argument(
+        "--open-browser",
+        action="store_true",
+        default=(os.environ.get("MANIM_OPEN_BROWSER", "").strip() == "1"),
+        help="Automatically open the Playground in the default browser",
+    )
+    args = parser.parse_args(argv)
+
+    httpd = create_server(args.host, args.port)
+    actual_port = httpd.server_address[1]
+    browser_host = "127.0.0.1" if args.host in {"0.0.0.0", "::", ""} else args.host
+    playground_url = f"http://{browser_host}:{actual_port}/vi/playground"
+    print(
+        f"AnimG 1080p Unlimited Playground listening on http://{args.host}:{actual_port} ({MANIM_VERSION_STR})",
+        flush=True,
+    )
+    if args.open_browser:
+        threading.Timer(0.5, lambda: webbrowser.open(playground_url)).start()
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        httpd.server_close()
+    return 0
+
+
 if __name__ == "__main__":
-    host, port = resolve_bind_config()
-    httpd = create_server(host, port)
-    print(f"AnimG 1080p Unlimited Playground listening on http://{host}:{port} ({MANIM_VERSION_STR})")
-    httpd.serve_forever()
+    raise SystemExit(main())

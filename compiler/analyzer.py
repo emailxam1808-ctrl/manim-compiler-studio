@@ -600,20 +600,32 @@ SUBSCRIPT_MAP = str.maketrans("0123456789+-=()inajkxy", "₀₁₂₃₄₅₆�
 
 EXTRA_LATEX_BIN_DIRS: tuple[str, ...] = (
     str(Path.home() / "Library" / "TinyTeX" / "bin" / "universal-darwin"),
+    str(Path.home() / ".TinyTeX" / "bin" / "x86_64-linux"),
     str(Path.home() / ".local" / "share" / "mamba" / "envs" / "manim" / "bin"),
     str(Path.home() / ".local" / "bin"),
     "/Library/TeX/texbin",
     "/opt/homebrew/bin",
     "/usr/local/bin",
+    *(
+        (
+            str(Path(os.environ.get("APPDATA", "")) / "TinyTeX" / "bin" / "windows") if os.environ.get("APPDATA") else "",
+            str(Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "MiKTeX" / "miktex" / "bin" / "x64")
+            if os.environ.get("LOCALAPPDATA")
+            else "",
+            r"C:\Program Files\MiKTeX\miktex\bin\x64",
+        )
+        if os.name == "nt"
+        else ()
+    ),
 )
 
 
 def ensure_latex_environment() -> None:
-    """Ensure TinyTeX / TeX Live and Manim binary directories are on os.environ['PATH']."""
-    current_path = os.environ.get("PATH", "/usr/bin:/bin")
+    """Ensure TinyTeX / MiKTeX / TeX Live and Manim binary directories are on os.environ['PATH']."""
+    current_path = os.environ.get("PATH", os.defpath)
     parts = [p for p in current_path.split(os.pathsep) if p]
     for candidate in reversed(EXTRA_LATEX_BIN_DIRS):
-        if os.path.isdir(candidate) and candidate not in parts:
+        if candidate and os.path.isdir(candidate) and candidate not in parts:
             parts.insert(0, candidate)
     os.environ["PATH"] = os.pathsep.join(parts)
 

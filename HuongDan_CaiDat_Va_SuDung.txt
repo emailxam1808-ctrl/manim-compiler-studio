@@ -1,0 +1,39 @@
+====================================================================
+  MANIM STUDIO - HƯỚNG DẪN CÀI ĐẶT & SỬ DỤNG TRÊN MÁY CÁ NHÂN
+  (Hỗ trợ cả Windows 10/11 & macOS Intel / Apple Silicon M1-M4)
+====================================================================
+
+1. BƯỚC 1 - GIẢI NÉN TOÀN BỘ THƯ MỤC
+   - Tải file .zip (hoặc thư mục Manim-Studio-Tool) từ Google Drive về máy.
+   - PHẢI GIẢI NÉN toàn bộ thư mục ra Desktop hoặc Documents/Downloads
+     trước khi mở (KHÔNG nhấp đúp chạy trực tiếp bên trong file .zip).
+
+2. BƯỚC 2 - MỞ CÔNG CỤ (CHỈ 1 CLICK, TỰ MỞ LOCALHOST TRÌNH DUYỆT)
+
+   * TRÊN WINDOWS:
+     - Nhấp đúp vào file: Chay_Windows.bat
+     - Nếu Windows SmartScreen hiện bảng xanh "Windows protected your PC":
+       chọn "More info" -> "Run anyway".
+     - Nếu máy chưa có Python >= 3.9, công cụ sẽ gợi ý/cài tự động Python 3.12
+       (nếu cài thủ công từ python.org, nhớ tick ô "Add python.exe to PATH").
+     - Lần chạy đầu sẽ tự tạo .venv và cài đặt Manim + FFmpeg (~2-5 phút).
+     - Khi hoàn tất, trình duyệt sẽ TỰ ĐỘNG mở http://127.0.0.1:8765/vi/playground.
+
+   * TRÊN MACOS:
+     - Nhấp đúp vào file: Chay_Mac.command
+     - Nếu macOS báo chặn bảo mật vì tải từ Internet:
+       + Cách 1: Chuột phải vào Chay_Mac.command -> Open -> Open.
+       + Cách 2: Mở ứng dụng Terminal, gõ "cd " rồi kéo thư mục Manim-Studio-Tool
+         vào cửa sổ Terminal, nhấn Enter, sau đó dán dòng lệnh sau:
+           xattr -cr . && chmod +x Chay_Mac.command && ./Chay_Mac.command
+     - Lần chạy đầu tự chuẩn bị môi trường (~2-5 phút). Khi xong, trình duyệt
+       TỰ ĐỘNG mở http://127.0.0.1:8765/vi/playground.
+
+3. LƯU Ý KHI SỬ DỤNG:
+   - Mọi quá trình biên dịch & render video 1080p chạy hoàn toàn trên máy
+     của bạn (không giới hạn thời lượng, không watermark, không cần bật máy chủ).
+   - Công thức Toán LaTeX hoạt động ngay mà KHÔNG cần cài MiKTeX/MacTeX
+     nhờ cơ chế Compiler Unicode Lowering tích hợp sẵn (nếu máy bạn đã cài
+     TinyTeX/MiKTeX thì công cụ sẽ tự động nhận diện dùng TeX gốc).
+   - Giữ cửa sổ Terminal/Command Prompt mở trong lúc dùng; đóng cửa sổ hoặc
+     nhấn Ctrl+C khi muốn tắt máy chủ cục bộ.

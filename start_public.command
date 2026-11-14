@@ -5,7 +5,10 @@ set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$DIR"
 
-PYTHON_BIN="/Users/huyhoang/.local/share/mamba/envs/manim/bin/python"
+PYTHON_BIN="$DIR/.venv/bin/python"
+if [[ ! -x "$PYTHON_BIN" ]]; then
+  PYTHON_BIN="$HOME/.local/share/mamba/envs/manim/bin/python"
+fi
 if [[ ! -x "$PYTHON_BIN" ]]; then
   PYTHON_BIN="$(command -v python3)"
 fi
