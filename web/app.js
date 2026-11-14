@@ -1228,6 +1228,12 @@
           "💡 Cách khắc phục:\n" +
           "1. Hãy chọn chế độ '1080p · 30 FPS (Nhanh)' ở góc trên để giảm 50% thời gian render.\n" +
           "2. Hoặc chạy trên máy tính nội bộ (http://127.0.0.1:8765) để tận dụng toàn bộ sức mạnh CPU Apple Silicon.";
+      } else if (errMsg.includes("Failed to fetch") || errMsg.includes("NetworkError") || errMsg.includes("Load failed")) {
+        el.errorOverlayMessage.textContent =
+          "Không kết nối được tới máy chủ Manim nội bộ (127.0.0.1:8765).\n\n" +
+          "💡 Nguyên nhân & Cách khắc phục:\n" +
+          "• Cửa sổ chạy máy chủ nội bộ đã bị đóng hoặc tắt.\n" +
+          "• Bạn chỉ cần nhấp đúp mở lại file Chay_Windows.bat (trên Windows) hoặc Chay_Mac.command (trên Mac), sau đó bấm 'Kết xuất' lại!";
       } else {
         el.errorOverlayMessage.textContent = errMsg;
       }

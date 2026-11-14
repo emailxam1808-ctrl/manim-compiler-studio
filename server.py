@@ -337,83 +337,95 @@ class ManimCompilerRequestHandler(BaseHTTPRequestHandler):
             self._send_json({"ok": False, "error": f"Invalid JSON payload: {exc}"}, HTTPStatus.BAD_REQUEST)
             return
 
-        if path == "/api/compile/check":
-            code = str(body.get("code", ""))
-            scene_name = body.get("scene_name")
-            quality = str(body.get("quality", "high"))
-            res = analyze_manim_source(code, target_scene=scene_name, quality=quality)
-            payload = res.to_dict()
-            payload["resolution"] = "1920x1080"
-            self._send_json(payload)
-            return
+        try:
+            if path == "/api/compile/check":
+                code = str(body.get("code", ""))
+                scene_name = body.get("scene_name")
+                quality = str(body.get("quality", "high"))
+                res = analyze_manim_source(code, target_scene=scene_name, quality=quality)
+                payload = res.to_dict()
+                payload["resolution"] = "1920x1080"
+                self._send_json(payload)
+                return
 
-        if path == "/api/compile/start":
-            code = str(body.get("code", ""))
-            scene_name = body.get("scene_name")
-            quality = str(body.get("quality", "low"))
-            timeout_sec = _parse_optional_timeout(body.get("timeout_sec"))
-            job_payload = start_async_compile_job(
-                code,
-                scene_name=scene_name,
-                quality=quality,
-                timeout_sec=timeout_sec,
-            )
-            if job_payload.get("result") and isinstance(job_payload["result"], dict):
-                res_dict = job_payload["result"]
-                res_dict["resolution"] = "1920x1080"
-                res_dict["saved_dir"] = str(SAVED_ANIMATIONS_DIR)
-                if not res_dict.get("ok"):
-                    diags = res_dict.get("diagnostics") or []
-                    first_err = next((d for d in diags if d.get("severity") == "error"), None)
-                    res_dict["error"] = (
-                        f"[{first_err['code']}] Line {first_err['line']}: {first_err['message']}"
-                        if first_err
-                        else (res_dict.get("compiler_stderr") or "Render failed.")
-                    )
-            self._send_json(job_payload)
-            return
-
-        if path in {"/api/compile/render", "/api/playground/render", "/api/public/compile"}:
-            code = str(body.get("code", ""))
-            scene_name = body.get("scene_name")
-            quality = str(body.get("quality", "high"))
-            timeout_sec = _parse_optional_timeout(body.get("timeout_sec"))
-            res = compile_and_render(code, scene_name=scene_name, quality=quality, timeout_sec=timeout_sec)
-            payload = res.to_dict()
-            payload["resolution"] = "1920x1080"
-            payload["saved_dir"] = str(SAVED_ANIMATIONS_DIR)
-            if not res.ok:
-                first_err = next((d for d in res.diagnostics if d.severity == "error"), None)
-                payload["error"] = (
-                    f"[{first_err.code}] Line {first_err.line}: {first_err.message}"
-                    if first_err
-                    else (res.compiler_stderr or "Render failed.")
+            if path == "/api/compile/start":
+                code = str(body.get("code", ""))
+                scene_name = body.get("scene_name")
+                quality = str(body.get("quality", "low"))
+                timeout_sec = _parse_optional_timeout(body.get("timeout_sec"))
+                job_payload = start_async_compile_job(
+                    code,
+                    scene_name=scene_name,
+                    quality=quality,
+                    timeout_sec=timeout_sec,
                 )
-            self._send_json(payload)
-            return
+                if job_payload.get("result") and isinstance(job_payload["result"], dict):
+                    res_dict = job_payload["result"]
+                    res_dict["resolution"] = "1920x1080"
+                    res_dict["saved_dir"] = str(SAVED_ANIMATIONS_DIR)
+                    if not res_dict.get("ok"):
+                        diags = res_dict.get("diagnostics") or []
+                        first_err = next((d for d in diags if d.get("severity") == "error"), None)
+                        res_dict["error"] = (
+                            f"[{first_err['code']}] Line {first_err['line']}: {first_err['message']}"
+                            if first_err
+                            else (res_dict.get("compiler_stderr") or "Render failed.")
+                        )
+                self._send_json(job_payload)
+                return
 
-        if path in {"/api/compile/fix", "/api/playground/fix-code"}:
-            code = str(body.get("code", ""))
-            fixed_res = auto_fix_manim_source(code)
-            self._send_json({"ok": True, **fixed_res})
-            return
+            if path in {"/api/compile/render", "/api/playground/render", "/api/public/compile"}:
+                code = str(body.get("code", ""))
+                scene_name = body.get("scene_name")
+                quality = str(body.get("quality", "high"))
+                timeout_sec = _parse_optional_timeout(body.get("timeout_sec"))
+                res = compile_and_render(code, scene_name=scene_name, quality=quality, timeout_sec=timeout_sec)
+                payload = res.to_dict()
+                payload["resolution"] = "1920x1080"
+                payload["saved_dir"] = str(SAVED_ANIMATIONS_DIR)
+                if not res.ok:
+                    first_err = next((d for d in res.diagnostics if d.severity == "error"), None)
+                    payload["error"] = (
+                        f"[{first_err.code}] Line {first_err.line}: {first_err.message}"
+                        if first_err
+                        else (res.compiler_stderr or "Render failed.")
+                    )
+                self._send_json(payload)
+                return
 
-        if path == "/api/creator/generate":
-            prompt = str(body.get("prompt", ""))
-            subject = str(body.get("subject", "math"))
-            model = str(body.get("model", "auto"))
-            gen = generate_manim_from_prompt(prompt, subject=subject, model=model)
-            analysis = analyze_manim_source(gen["code"], quality="high")
+            if path in {"/api/compile/fix", "/api/playground/fix-code"}:
+                code = str(body.get("code", ""))
+                fixed_res = auto_fix_manim_source(code)
+                self._send_json({"ok": True, **fixed_res})
+                return
+
+            if path == "/api/creator/generate":
+                prompt = str(body.get("prompt", ""))
+                subject = str(body.get("subject", "math"))
+                model = str(body.get("model", "auto"))
+                gen = generate_manim_from_prompt(prompt, subject=subject, model=model)
+                analysis = analyze_manim_source(gen["code"], quality="high")
+                self._send_json(
+                    {
+                        "ok": True,
+                        **gen,
+                        "analysis": analysis.to_dict(),
+                    }
+                )
+                return
+
+            self._send_json({"ok": False, "error": f"Unknown endpoint {path}"}, HTTPStatus.NOT_FOUND)
+        except Exception as exc:
             self._send_json(
                 {
-                    "ok": True,
-                    **gen,
-                    "analysis": analysis.to_dict(),
-                }
+                    "ok": False,
+                    "status": "failed",
+                    "done": True,
+                    "error": f"Server error: {exc}",
+                    "diagnostics": [],
+                },
+                HTTPStatus.INTERNAL_SERVER_ERROR,
             )
-            return
-
-        self._send_json({"ok": False, "error": f"Unknown endpoint {path}"}, HTTPStatus.NOT_FOUND)
 
 
 class ManimHTTPServer(ThreadingHTTPServer):

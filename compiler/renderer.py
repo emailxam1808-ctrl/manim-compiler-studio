@@ -58,6 +58,7 @@ def _run_manim_subprocess(
     """Run Manim under a concurrency limiter; None or <= 0 waits indefinitely until render completes."""
     wait_timeout: int | None = int(timeout_sec) if (timeout_sec is not None and timeout_sec > 0) else None
     with _RENDER_SEMAPHORE:
+        win_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
         proc = subprocess.Popen(
             cmd,
             cwd=cwd,
@@ -68,6 +69,7 @@ def _run_manim_subprocess(
             encoding="utf-8",
             errors="replace",
             start_new_session=(os.name != "nt"),
+            creationflags=win_flags,
         )
         try:
             stdout, stderr = proc.communicate(timeout=wait_timeout)

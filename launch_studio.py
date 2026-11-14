@@ -14,6 +14,7 @@ import urllib.error
 import urllib.request
 import webbrowser
 from pathlib import Path
+from typing import Any
 
 ROOT_DIR = Path(__file__).resolve().parent
 DEFAULT_HOST = "127.0.0.1"
@@ -255,6 +256,50 @@ def _build_server_env(manim_python: str) -> dict[str, str]:
     return env
 
 
+def _spawn_detached_server(ready_python: str, host: str, port: int, root: Path) -> subprocess.Popen[bytes]:
+    """Start server.py as a detached background daemon so closing cmd/Terminal does not kill it."""
+    log_dir = root / ".manim_builds"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    log_path = log_dir / "server.log"
+    log_file = open(log_path, "ab")
+
+    server_cmd = [
+        ready_python,
+        str(root / "server.py"),
+        "--host",
+        host,
+        "--port",
+        str(port),
+    ]
+    kwargs: dict[str, Any] = {
+        "cwd": str(root),
+        "env": _build_server_env(ready_python),
+        "stdin": subprocess.DEVNULL,
+        "stdout": log_file,
+        "stderr": log_file,
+        "close_fds": True,
+    }
+    if os.name == "nt":
+        flags = (
+            getattr(subprocess, "DETACHED_PROCESS", 0x00000008)
+            | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
+            | getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+        )
+        kwargs["creationflags"] = flags
+    else:
+        kwargs["start_new_session"] = True
+
+    try:
+        proc = subprocess.Popen(server_cmd, **kwargs)
+    finally:
+        log_file.close()
+    try:
+        (log_dir / "server.pid").write_text(str(proc.pid), encoding="utf-8")
+    except Exception:
+        pass
+    return proc
+
+
 def main(argv: list[str] | None = None) -> int:
     _configure_console_utf8()
 
@@ -262,6 +307,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--host", default=DEFAULT_HOST, help="Local bind host (default: 127.0.0.1)")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help="Preferred TCP port (default: 8765)")
     parser.add_argument("--no-browser", action="store_true", help="Do not automatically open the web browser")
+    parser.add_argument("--foreground", action="store_true", help="Keep attached to console instead of running in background")
     parser.add_argument("--install-only", action="store_true", help="Prepare environment and exit without starting server")
     parser.add_argument("--dry-run", action="store_true", help="Inspect environment and port plan without changes")
     args = parser.parse_args(argv)
@@ -303,49 +349,38 @@ def main(argv: list[str] | None = None) -> int:
             webbrowser.open(target_url)
         return 0
 
-    print(f"Dang khoi dong may chu cuc bo tai: {target_url}", flush=True)
-    server_cmd = [
-        ready_python,
-        str(ROOT_DIR / "server.py"),
-        "--host",
-        args.host,
-        "--port",
-        str(port),
-    ]
-    server_proc = subprocess.Popen(
-        server_cmd,
-        cwd=str(ROOT_DIR),
-        env=_build_server_env(ready_python),
-    )
+    print(f"Dang khoi dong may chu cuc bo (chay ngam) tai: {target_url}", flush=True)
+    server_proc = _spawn_detached_server(ready_python, args.host, port, ROOT_DIR)
 
     opened = False
     deadline = time.monotonic() + 30.0
-    try:
-        while time.monotonic() < deadline:
-            if server_proc.poll() is not None:
-                raise RuntimeError(f"May chu dung dot ngot voi ma loi {server_proc.returncode}.")
-            if is_manim_studio_alive(browser_host, port, timeout=1.0):
-                if not args.no_browser:
-                    print(f"Da san sang! Dang mo trinh duyet: {target_url}", flush=True)
-                    webbrowser.open(target_url)
-                    opened = True
-                break
-            time.sleep(0.25)
+    while time.monotonic() < deadline:
+        if server_proc.poll() is not None:
+            raise RuntimeError(f"May chu dung dot ngot voi ma loi {server_proc.returncode}.")
+        if is_manim_studio_alive(browser_host, port, timeout=1.0):
+            if not args.no_browser:
+                print(f"Da san sang! Dang mo trinh duyet: {target_url}", flush=True)
+                webbrowser.open(target_url)
+                opened = True
+            break
+        time.sleep(0.25)
 
-        if not opened and not args.no_browser and server_proc.poll() is None:
-            print(f"Mo trinh duyet thu cong neu chua tu mo: {target_url}", flush=True)
-            webbrowser.open(target_url)
+    if not opened and not args.no_browser and server_proc.poll() is None:
+        print(f"Mo trinh duyet thu cong neu chua tu mo: {target_url}", flush=True)
+        webbrowser.open(target_url)
 
-        print("Giu cua so nay mo trong khi su dung. Nhan Ctrl+C hoac dong cua so de dung.", flush=True)
-        return server_proc.wait()
-    except KeyboardInterrupt:
-        print("\nDang tat Manim Studio...", flush=True)
-        server_proc.terminate()
+    print(
+        f"[OK] May chu da chay ngam (PID {server_proc.pid}) tai {target_url}.\n"
+        "Ban co the dong cua so nay ma trang web van tiep tuc hoat dong binh thuong!",
+        flush=True,
+    )
+    if args.foreground:
         try:
-            server_proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            server_proc.kill()
-        return 0
+            return server_proc.wait()
+        except KeyboardInterrupt:
+            server_proc.terminate()
+            return 0
+    return 0
 
 
 if __name__ == "__main__":

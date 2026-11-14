@@ -1394,6 +1394,26 @@ class LongLectureScene(Scene):
         parsed = json.loads(dry.stdout[json_start:])
         self.assertTrue(parsed["url"].startswith("http://127.0.0.1:"))
 
+        # Verify detached server daemon stays alive on a free port after launcher returns
+        free_port, _ = launch_studio.pick_launch_port("127.0.0.1", 18865)
+        detached_proc = launch_studio._spawn_detached_server(
+            sys.executable, "127.0.0.1", free_port, PROJECT_ROOT
+        )
+        try:
+            alive = False
+            for _ in range(30):
+                if launch_studio.is_manim_studio_alive("127.0.0.1", free_port, timeout=0.5):
+                    alive = True
+                    break
+                time.sleep(0.2)
+            self.assertTrue(alive, "Detached server.py failed to respond on /api/health")
+        finally:
+            detached_proc.terminate()
+            try:
+                detached_proc.wait(timeout=5)
+            except Exception:
+                detached_proc.kill()
+
 
 if __name__ == "__main__":
     unittest.main()
