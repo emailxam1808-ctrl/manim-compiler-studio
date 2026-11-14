@@ -1262,12 +1262,29 @@ class LongLectureScene(Scene):
         )
         self.assertEqual(resolve_bind_config({"PORT": "not-a-number"}), ("0.0.0.0", 8765))
 
-        for script_name in ("deploy_huggingface.sh", "start_public.command"):
+        for script_name in ("deploy_huggingface.sh", "deploy_github_clawcloud.sh", "start_public.command"):
             script_path = PROJECT_ROOT / script_name
             self.assertTrue(script_path.is_file())
             self.assertTrue(os.access(script_path, os.X_OK))
             chk = subprocess.run(["bash", "-n", str(script_path)], capture_output=True, text=True)
             self.assertEqual(chk.returncode, 0, msg=chk.stderr)
+
+    def test_happy_path_clawcloud_ghcr_workflow_and_script(self) -> None:
+        """Verify GitHub Actions GHCR build workflow and ClawCloud Run deployment guidance."""
+        import yaml
+
+        wf_path = PROJECT_ROOT / ".github" / "workflows" / "build-ghcr.yml"
+        self.assertTrue(wf_path.is_file())
+        parsed = yaml.safe_load(wf_path.read_text(encoding="utf-8"))
+        self.assertEqual(parsed.get("permissions", {}).get("packages"), "write")
+        steps = parsed["jobs"]["build-and-push"]["steps"]
+        push_step = next(s for s in steps if s.get("uses", "").startswith("docker/build-push-action"))
+        self.assertEqual(push_step["with"]["platforms"], "linux/amd64")
+        self.assertTrue(push_step["with"]["push"])
+
+        readme = (PROJECT_ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("ClawCloud Run", readme)
+        self.assertIn("8765", readme)
 
 
 if __name__ == "__main__":

@@ -12,16 +12,24 @@ pinned: false
 
 Trình biên dịch & kết xuất hoạt ảnh toán học Manim Community Full HD `1920×1080`, tích hợp kiểm tra cú pháp AST trước khi render, tự động fallback Unicode khi cần và giao diện chỉnh sửa kiểu VS Code Dark+.
 
-## Deploy Miễn Phí 24/7 Lên Hugging Face Spaces (0 Đồng, Không Cần Thẻ)
+## 1. Deploy Lên ClawCloud Run (Khuyên Dùng Khi Cần Tắt Máy Mac)
 
-Dự án chạy chuẩn **Docker SDK** (`2 vCPU, 16 GB RAM` miễn phí trên Hugging Face Spaces):
+ClawCloud Run (`https://run.claw.cloud`) hỗ trợ deploy container qua **App Launchpad** từ image GHCR (`linux/amd64`):
 
-1. Tạo một tài khoản miễn phí tại `https://huggingface.co/join`.
-2. Tạo Access Token quyền **Write** tại `https://huggingface.co/settings/tokens`.
-3. Chạy lệnh sau ngay trong thư mục dự án:
+1. Tạo GitHub Classic PAT có quyền `repo` + `workflow` tại `https://github.com/settings/tokens/new`.
+2. Chạy script sau trong thư mục dự án:
+   ```bash
+   ./deploy_github_clawcloud.sh
+   ```
+3. Đợi GitHub Actions (`.github/workflows/build-ghcr.yml`) build xong image `ghcr.io/<username>/manim-compiler-studio:latest` và đảm bảo Package visibility ở chế độ **Public**.
+4. Trên **ClawCloud Run → App Launchpad**, tạo app mới với:
+   - **Image Name**: `ghcr.io/<username>/manim-compiler-studio:latest`
+   - **Container Port**: `8765`
+   - **Memory / CPU**: tối thiểu `2048 MB` / `1 CPU` (do render Manim 1080p cần ~500 MB – 1.5 GB RAM)
+   - **Internet Access**: Bật **Public Access**, sau đó mở `<domain-của-bạn>/vi/playground`
 
-```bash
-./deploy_huggingface.sh
-```
+> Lưu ý: Hugging Face Docker Spaces hiện yêu cầu gói PRO trả phí (`HTTP 402`), chỉ Static HTML/JS Spaces miễn phí.
 
-Script sẽ tự động tạo Docker Space và đẩy toàn bộ mã nguồn lên để chạy online 24/7 ngay cả khi tắt máy tính.
+## 2. Chạy Trực Tiếp Trên Máy Mac (0 Đồng, Không Giới Hạn)
+
+Nhấp đúp [start_public.command](file:///Users/huyhoang/Downloads/manim-compiler-studio/start_public.command) để khởi động `server.py` tại `http://127.0.0.1:8765/vi/playground` kèm Cloudflare Quick Tunnel công khai.
