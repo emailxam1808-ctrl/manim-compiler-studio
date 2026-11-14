@@ -21,11 +21,16 @@
 
    * TRÊN MACOS:
      - Nhấp đúp vào file: Chay_Mac.command
-     - Nếu macOS báo chặn bảo mật vì tải từ Internet:
-       + Cách 1: Chuột phải vào Chay_Mac.command -> Open -> Open.
-       + Cách 2: Mở ứng dụng Terminal, gõ "cd " rồi kéo thư mục Manim-Studio-Tool
-         vào cửa sổ Terminal, nhấn Enter, sau đó dán dòng lệnh sau:
-           xattr -cr . && chmod +x Chay_Mac.command && ./Chay_Mac.command
+     - Nếu macOS hiện bảng cảnh báo "Apple không thể xác minh... Chay_Mac.command":
+       + Bước A: Bấm nút "Xong" (Done) — KHÔNG bấm "Chuyển vào Thùng rác"!
+       + Bước B: Mở "Cài đặt hệ thống" (System Settings) ->
+         "Quyền riêng tư & Bảo mật" (Privacy & Security) ->
+         kéo xuống cuối trang, chỗ "Chay_Mac.command đã bị chặn" bấm nút
+         "Vẫn mở" (Open Anyway) -> nhập mật khẩu/vân tay -> bấm "Vẫn mở".
+         (Chỉ cần làm 1 lần đầu tiên; các lần sau nhấp đúp mở bình thường!)
+       + Hoặc dùng Terminal (nhanh 1 dòng): mở Terminal, gõ "cd " rồi kéo
+         thư mục Manim-Studio-Tool vào Terminal, nhấn Enter, sau đó dán:
+           xattr -dr com.apple.quarantine . && chmod +x Chay_Mac.command && ./Chay_Mac.command
      - Lần chạy đầu tự chuẩn bị môi trường (~2-5 phút). Khi xong, trình duyệt
        TỰ ĐỘNG mở http://127.0.0.1:8765/vi/playground.
 

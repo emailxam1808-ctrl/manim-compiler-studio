@@ -4,6 +4,7 @@ set -euo pipefail
 # 1-click launcher for macOS: bootstraps Manim + FFmpeg if needed and opens localhost automatically.
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$DIR"
+xattr -dr com.apple.quarantine "$DIR" >/dev/null 2>&1 || true
 
 _is_python_ok() {
   local py="$1"
