@@ -1,8 +1,33 @@
+# Python bytecode & caches
 __pycache__/
 *.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Local Manim build caches, rendered outputs & temporary media
 .manim_builds/
 saved_animations/
-.DS_Store
-.venv/
-*.zip
+media/
+
+# Test & coverage artifacts
 .pytest_cache/
+.coverage
+htmlcov/
+
+# OS & packaging artifacts
+.DS_Store
+Thumbs.db
+*.zip
+*.log
+
+# Local environment secrets & internal agent notes
+.env
+.env.*
+.bangiao/

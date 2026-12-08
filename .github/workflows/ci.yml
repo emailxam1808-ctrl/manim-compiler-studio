@@ -1,0 +1,80 @@
+name: CI Checks
+
+on:
+  push:
+    branches:
+      - main
+      - "feature/**"
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  lint-and-static-tests:
+    name: Syntax & Static Compiler Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install lightweight CI dependency (PyYAML)
+        run: python -m pip install --upgrade pip pyyaml
+
+      - name: Verify Python syntax
+        run: |
+          python -m py_compile \
+            server.py \
+            launch_studio.py \
+            build_drive_package.py \
+            compiler/__init__.py \
+            compiler/analyzer.py \
+            compiler/diagnostics.py \
+            compiler/renderer.py \
+            compiler/templates.py \
+            tests/test_compiler.py
+
+      - name: Verify JavaScript & Shell syntax
+        run: |
+          node --check web/app.js
+          bash -n Chay_Mac.command start_public.command deploy_github_clawcloud.sh deploy_huggingface.sh
+
+      - name: Run static compiler, UI, launcher, and packaging tests
+        run: |
+          python -m unittest -v \
+            tests.test_compiler.TestManimStrictCompiler.test_happy_path_all_math_templates_pass_static_compiler \
+            tests.test_compiler.TestManimStrictCompiler.test_happy_path_timeline_ir_and_symbol_table_extraction \
+            tests.test_compiler.TestManimStrictCompiler.test_edge_case_multi_scene_selection \
+            tests.test_compiler.TestManimStrictCompiler.test_failure_mc009_still_catches_real_typos_in_nested_scopes \
+            tests.test_compiler.TestManimStrictCompiler.test_edge_case_deterministic_auto_fix \
+            tests.test_compiler.TestManimStrictCompiler.test_failure_mc001_syntax_error \
+            tests.test_compiler.TestManimStrictCompiler.test_failure_mc002_sandbox_security_violation \
+            tests.test_compiler.TestManimStrictCompiler.test_failure_mc004_missing_scene_subclass \
+            tests.test_compiler.TestManimStrictCompiler.test_failure_mc005_and_mc006_invalid_construct \
+            tests.test_compiler.TestManimStrictCompiler.test_failure_mc008_invalid_play_or_runtime \
+            tests.test_compiler.TestManimStrictCompiler.test_failure_mc009_undefined_identifier \
+            tests.test_compiler.TestManimStrictCompiler.test_strict_no_gradient_css_design_rule \
+            tests.test_compiler.TestManimStrictCompiler.test_edge_case_wildcard_imports_walrus_and_match_case \
+            tests.test_compiler.TestManimStrictCompiler.test_edge_case_custom_base_scene_and_helper_methods \
+            tests.test_compiler.TestManimStrictCompiler.test_edge_case_linear_transformation_scene_matrix_beats \
+            tests.test_compiler.TestManimStrictCompiler.test_happy_path_vscode_editor_dom_and_tokens \
+            tests.test_compiler.TestManimStrictCompiler.test_edge_case_vscode_syntax_tokenizer_node_execution \
+            tests.test_compiler.TestManimStrictCompiler.test_happy_path_find_rendered_mp4_direct_and_fallback \
+            tests.test_compiler.TestManimStrictCompiler.test_edge_case_find_rendered_mp4_partial_movie_files_only \
+            tests.test_compiler.TestManimStrictCompiler.test_happy_path_brand_name_and_author_subtitle \
+            tests.test_compiler.TestManimStrictCompiler.test_happy_path_tab_close_autosave_and_skip_animations_fast_forward \
+            tests.test_compiler.TestManimStrictCompiler.test_happy_path_backend_anti_lag_concurrency_and_http_resilience \
+            tests.test_compiler.TestManimStrictCompiler.test_happy_path_frontend_anti_lag_optimizations_and_node_benchmark \
+            tests.test_compiler.TestManimStrictCompiler.test_happy_path_unlimited_render_and_duration_support \
+            tests.test_compiler.TestManimStrictCompiler.test_happy_path_huggingface_docker_and_port_config \
+            tests.test_compiler.TestManimStrictCompiler.test_happy_path_clawcloud_ghcr_workflow_and_script \
+            tests.test_compiler.TestManimStrictCompiler.test_happy_path_cross_platform_portable_tool_and_zip_builder
