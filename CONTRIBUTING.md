@@ -42,5 +42,5 @@ Cảm ơn bạn đã quan tâm và muốn đóng góp cho **Ghét Manim Nhưng p
 
 ## Báo lỗi & Đề xuất tính năng
 
-- Mở **Bug Report** hoặc **Feature Request** trong tab [Issues](https://github.com/emailxam1808-ctrl/manim-compiler-studio/issues) bằng mẫu có sẵn.
+- Mở **Bug Report** hoặc **Feature Request** trong tab [Issues](https://github.com/hoangftran1808-ctrl/manim-compiler-studio/issues) bằng mẫu có sẵn.
 - Đính kèm phiên bản hệ điều hành, phiên bản Python/Manim và đoạn mã Manim tái hiện lỗi (nếu có).

@@ -10,8 +10,8 @@ pinned: false
 
 # Ghét Manim Nhưng phải học — 1080p Manim Compiler Studio
 
-[![CI Checks](https://github.com/emailxam1808-ctrl/manim-compiler-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/emailxam1808-ctrl/manim-compiler-studio/actions/workflows/ci.yml)
-[![Build GHCR Docker Image](https://github.com/emailxam1808-ctrl/manim-compiler-studio/actions/workflows/build-ghcr.yml/badge.svg)](https://github.com/emailxam1808-ctrl/manim-compiler-studio/actions/workflows/build-ghcr.yml)
+[![CI Checks](https://github.com/hoangftran1808-ctrl/manim-compiler-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/hoangftran1808-ctrl/manim-compiler-studio/actions/workflows/ci.yml)
+[![Build GHCR Docker Image](https://github.com/hoangftran1808-ctrl/manim-compiler-studio/actions/workflows/build-ghcr.yml/badge.svg)](https://github.com/hoangftran1808-ctrl/manim-compiler-studio/actions/workflows/build-ghcr.yml)
 [![Python 3.9+](https://img.shields.io/badge/Python-3.9%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Manim Community](https://img.shields.io/badge/Manim%20CE-v0.18%2B-00ED64)](https://docs.manim.community/)
 [![Resolution 1080p](https://img.shields.io/badge/Output-1080p%20Full%20HD-001E2B)](http://127.0.0.1:8765/vi/playground)
@@ -81,7 +81,7 @@ pinned: false
 
 1. Tải mã nguồn về máy (nhấn **Code → Download ZIP** rồi giải nén, hoặc dùng `git clone`):
    ```bash
-   git clone https://github.com/emailxam1808-ctrl/manim-compiler-studio.git
+   git clone https://github.com/hoangftran1808-ctrl/manim-compiler-studio.git
    cd manim-compiler-studio
    ```
 2. Nhấp đúp vào file **[`Chay_Mac.command`](./Chay_Mac.command)** (hoặc chạy `./Chay_Mac.command` trong Terminal).
@@ -104,7 +104,7 @@ pinned: false
 ### 3. Cài đặt thủ công bằng Python (Developer / Linux)
 
 ```bash
-git clone https://github.com/emailxam1808-ctrl/manim-compiler-studio.git
+git clone https://github.com/hoangftran1808-ctrl/manim-compiler-studio.git
 cd manim-compiler-studio
 
 python3 -m venv .venv
@@ -131,7 +131,7 @@ Image Docker dựa trên `manimcommunity/manim:v0.18.0`, đã tích hợp đầy
   docker run -d --name manim-studio \
     -p 8765:8765 \
     -v "$(pwd)/saved_animations:/app/saved_animations" \
-    ghcr.io/emailxam1808-ctrl/manim-compiler-studio:latest
+    ghcr.io/hoangftran1808-ctrl/manim-compiler-studio:latest
   ```
 - **Hoặc tự build và chạy với Docker Compose**:
   ```bash
