@@ -1414,6 +1414,71 @@ class LongLectureScene(Scene):
             except Exception:
                 detached_proc.kill()
 
+    def test_happy_path_3d_turbo_and_parallel_chunking(self) -> None:
+        """Verify 3D Turbo runtime patches, load-balanced chunk partitioner, and end-to-end 3D render."""
+        from compiler.renderer import (
+            MANIM_RUNTIME_LAUNCHER,
+            _partition_weighted_ranges,
+            _should_parallel_render,
+        )
+
+        for marker in (
+            "_fast_cyl_init",
+            "_fast_line3d_init",
+            "_fast_set_path_3d",
+            "_fast_mob_deepcopy",
+            "MANIM_PROBE_JSON:",
+        ):
+            self.assertIn(marker, MANIM_RUNTIME_LAUNCHER)
+
+        # Partitioner covers 0..N-1 exhaustively without overlap or gaps
+        costs = [10.0, 20.0, 100.0, 15.0, 25.0, 80.0, 10.0, 10.0, 50.0, 5.0]
+        ranges = _partition_weighted_ranges(costs, 4)
+        self.assertGreaterEqual(len(ranges), 2)
+        self.assertLessEqual(len(ranges), 4)
+        self.assertEqual(ranges[0][0], 0)
+        self.assertEqual(ranges[-1][1], len(costs) - 1)
+        for a, b in zip(ranges, ranges[1:]):
+            self.assertEqual(a[1] + 1, b[0])
+
+        # Real 3D scene with 8 plays triggers 3D Turbo + parallel chunking & produces a valid 1080p MP4
+        src_3d = """
+from manim import *
+
+class Fast3DTurboCheck(ThreeDScene):
+    def construct(self):
+        self.set_camera_orientation(phi=60 * DEGREES, theta=-45 * DEGREES)
+        grid = VGroup(
+            Line3D([-2, 0, -1], [2, 0, -1], thickness=0.01, color=BLUE),
+            Line3D([0, -2, -1], [0, 2, -1], thickness=0.01, color=BLUE),
+        )
+        box = Prism(dimensions=[1.2, 1.2, 0.4], fill_color=TEAL, fill_opacity=0.9)
+        cyl = Cylinder(radius=0.3, height=0.8, resolution=(12, 12), fill_color=GOLD)
+        sph = Sphere(radius=0.15, resolution=(8, 8)).set_color(RED)
+        lbl = Text("3D Turbo Check", font_size=24)
+        self.add_fixed_in_frame_mobjects(lbl)
+        self.play(Create(grid), FadeIn(lbl), run_time=0.25)
+        self.play(FadeIn(box), run_time=0.25)
+        self.play(box.animate.shift(OUT * 0.4), run_time=0.25)
+        self.play(FadeIn(cyl), run_time=0.25)
+        self.play(cyl.animate.shift(RIGHT * 0.8), run_time=0.25)
+        self.play(FadeIn(sph), run_time=0.25)
+        self.play(sph.animate.shift(LEFT * 0.8), run_time=0.25)
+        self.play(FadeOut(VGroup(grid, box, cyl, sph, lbl)), run_time=0.25)
+"""
+        analysis = analyze_manim_source(src_3d, quality="low")
+        self.assertTrue(analysis.ok)
+        if (os.cpu_count() or 1) >= 4:
+            self.assertTrue(_should_parallel_render(src_3d, analysis))
+
+        t0 = time.perf_counter()
+        res = compile_and_render(src_3d, scene_name="Fast3DTurboCheck", quality="low")
+        elapsed = time.perf_counter() - t0
+        self.assertTrue(res.ok, msg=res.compiler_stderr)
+        self.assertEqual(res.status, "compiled")
+        self.assertIsNotNone(res.video_url)
+        self.assertLess(elapsed, 30.0, msg=f"3D Turbo render took too long: {elapsed:.2f}s")
+
 
 if __name__ == "__main__":
     unittest.main()

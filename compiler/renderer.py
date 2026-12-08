@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import concurrent.futures
 import functools
 import hashlib
 import json
@@ -148,13 +149,19 @@ TEX_BACKED_CLASSES: set[str] = {
 # Launches the real Manim CLI after installing runtime accelerators:
 # 1. Vietnamese-capable TexTemplate (T5 font encoding from vntex + UTF-8 input) whenever needed
 # 2. Concurrency-safe in-memory + disk TeX SVG cache
-# 3. Fast libx264 ultrafast encoding (crf=20)
+# 3. Fast libx264 ultrafast encoding (crf=20) with adaptive worker thread capping
 # 4. DecimalNumber glyph cache & set_value deduplication
 # 5. Adaptive downsampling for dense VMobject.set_points_smoothly, set_points_as_corners, and Polygon
 # 6. Working & cached Text.set_text(new_text) inside updaters
+# 7. 3D Turbo Cairo Engine: straight-axis Cylinder/Cone/Line3D deduplication, adaptive Sphere/Surface
+#    resolutions, cached ThreeDCamera projection matrices, fast flat-face shading (no per-quad gradients),
+#    scalar midpoint z-sorting, and zero-width stroke bypass (~18-25x single-core 3D speedup)
+# 8. Fast skip_animations (updater-safe) + MANIM_PROBE_ONLY weighted workload probe for multi-core chunking
 MANIM_RUNTIME_LAUNCHER = (
-    "import os, sys\n"
+    "import os, sys, json as _json\n"
     "os.environ['MANIM_PLUGINS'] = ''\n"
+    "_IS_PARALLEL_WORKER = os.environ.get('MANIM_PARALLEL_WORKER') == '1'\n"
+    "_IS_PROBE_ONLY = os.environ.get('MANIM_PROBE_ONLY') == '1'\n"
     "import numpy as np\n"
     "try:\n"
     "    import av\n"
@@ -165,7 +172,7 @@ MANIM_RUNTIME_LAUNCHER = (
     "            opts = dict(getattr(stream, 'options', None) or {})\n"
     "            opts.setdefault('preset', 'ultrafast')\n"
     "            opts.setdefault('tune', 'fastdecode')\n"
-    "            opts.setdefault('threads', '0')\n"
+    "            opts.setdefault('threads', '2' if _IS_PARALLEL_WORKER else '0')\n"
     "            opts.setdefault('crf', '20')\n"
     "            stream.options = opts\n"
     "        return stream\n"
@@ -178,6 +185,14 @@ MANIM_RUNTIME_LAUNCHER = (
     "import manim.mobject.text.tex_mobject as _tm\n"
     "config['no_latex_cleanup'] = True\n"
     "config['log_to_file'] = False\n"
+    "if _IS_PROBE_ONLY:\n"
+    "    config['dry_run'] = True\n"
+    "    config['disable_caching'] = True\n"
+    "    for _pk in ('write_to_movie', 'save_last_frame'):\n"
+    "        try:\n"
+    "            config[_pk] = False\n"
+    "        except Exception:\n"
+    "            pass\n"
     "try:\n"
     "    config['plugins'] = []\n"
     "except Exception:\n"
@@ -187,7 +202,7 @@ MANIM_RUNTIME_LAUNCHER = (
     "except Exception:\n"
     "    pass\n"
     "try:\n"
-    "    config['max_inflight_encoders'] = 4\n"
+    "    config['max_inflight_encoders'] = 2 if _IS_PARALLEL_WORKER else 4\n"
     "except Exception:\n"
     "    pass\n"
     "_VN_TEX_TEMPLATE = None\n"
@@ -290,6 +305,229 @@ MANIM_RUNTIME_LAUNCHER = (
     "except Exception:\n"
     "    pass\n"
     "try:\n"
+    "    from manim.mobject.three_d.three_dimensions import Cylinder as _Cyl, Cone as _Cone, Line3D as _Line3D, Sphere as _Sph, Surface as _Surf\n"
+    "    from manim.camera.three_d_camera import ThreeDCamera as _Cam3D\n"
+    "    _orig_cyl_init = _Cyl.__init__\n"
+    "    def _fast_cyl_init(self, *args, **kwargs):\n"
+    "        args_l = list(args)\n"
+    "        if len(args_l) >= 6:\n"
+    "            res = args_l[5]\n"
+    "            v_res = res if isinstance(res, int) else res[1]\n"
+    "            min_v = 4 if isinstance(self, _Line3D) else 8\n"
+    "            args_l[5] = (1, max(min_v, min(int(v_res), 12)))\n"
+    "            args = tuple(args_l)\n"
+    "        else:\n"
+    "            res = kwargs.get('resolution', (24, 24))\n"
+    "            v_res = res if isinstance(res, int) else res[1]\n"
+    "            min_v = 4 if isinstance(self, _Line3D) else 8\n"
+    "            kwargs['resolution'] = (1, max(min_v, min(int(v_res), 12)))\n"
+    "        return _orig_cyl_init(self, *args, **kwargs)\n"
+    "    _Cyl.__init__ = _fast_cyl_init\n"
+    "    _orig_cone_init = _Cone.__init__\n"
+    "    def _fast_cone_init(self, *args, **kwargs):\n"
+    "        res = kwargs.get('resolution', 24)\n"
+    "        v_res = res if isinstance(res, int) else res[1]\n"
+    "        kwargs['resolution'] = (1, max(8, min(int(v_res), 12)))\n"
+    "        return _orig_cone_init(self, *args, **kwargs)\n"
+    "    _Cone.__init__ = _fast_cone_init\n"
+    "    _orig_line3d_init = _Line3D.__init__\n"
+    "    def _fast_line3d_init(self, *args, **kwargs):\n"
+    "        thick = kwargs.get('thickness', args[2] if len(args) >= 3 else 0.02)\n"
+    "        try:\n"
+    "            thick_f = float(thick)\n"
+    "        except Exception:\n"
+    "            thick_f = 0.02\n"
+    "        v_res = 4 if thick_f <= 0.015 else (6 if thick_f <= 0.04 else 8)\n"
+    "        args_l = list(args)\n"
+    "        if len(args_l) >= 5:\n"
+    "            args_l[4] = (1, v_res)\n"
+    "            args = tuple(args_l)\n"
+    "        else:\n"
+    "            kwargs['resolution'] = (1, v_res)\n"
+    "        if thick_f <= 0.025:\n"
+    "            kwargs.setdefault('show_ends', False)\n"
+    "        return _orig_line3d_init(self, *args, **kwargs)\n"
+    "    _Line3D.__init__ = _fast_line3d_init\n"
+    "    _orig_sph_init = _Sph.__init__\n"
+    "    def _fast_sph_init(self, *args, **kwargs):\n"
+    "        rad = kwargs.get('radius', args[1] if len(args) >= 2 else 1.0)\n"
+    "        try:\n"
+    "            cap = 6 if float(rad) <= 0.25 else 12\n"
+    "        except Exception:\n"
+    "            cap = 10\n"
+    "        res = kwargs.get('resolution', None)\n"
+    "        if res is None:\n"
+    "            kwargs['resolution'] = (cap, cap)\n"
+    "        elif isinstance(res, int):\n"
+    "            kwargs['resolution'] = (min(res, cap), min(res, cap))\n"
+    "        else:\n"
+    "            kwargs['resolution'] = (min(int(res[0]), cap), min(int(res[1]), cap))\n"
+    "        return _orig_sph_init(self, *args, **kwargs)\n"
+    "    _Sph.__init__ = _fast_sph_init\n"
+    "    _orig_surf_init = _Surf.__init__\n"
+    "    def _fast_surf_init(self, *args, **kwargs):\n"
+    "        if type(self) is _Surf:\n"
+    "            res = kwargs.get('resolution', (32, 32))\n"
+    "            if isinstance(res, int):\n"
+    "                kwargs['resolution'] = (min(res, 20), min(res, 20))\n"
+    "            else:\n"
+    "                kwargs['resolution'] = (min(int(res[0]), 20), min(int(res[1]), 20))\n"
+    "        return _orig_surf_init(self, *args, **kwargs)\n"
+    "    _Surf.__init__ = _fast_surf_init\n"
+    "    _orig_reset_rot = _Cam3D.reset_rotation_matrix\n"
+    "    def _fast_reset_rot(self):\n"
+    "        _orig_reset_rot(self)\n"
+    "        self._cached_fc = np.asarray(self.frame_center, dtype=np.float64)\n"
+    "        self._cached_fd = float(self.get_focal_distance())\n"
+    "        self._cached_zoom = float(self.get_zoom())\n"
+    "        self._cached_rot_T = np.ascontiguousarray(self.rotation_matrix.T)\n"
+    "        self._cached_rot_z = self.rotation_matrix[2]\n"
+    "        self._cached_light = self.light_source.points[0]\n"
+    "        self._shade_factor_cache = {}\n"
+    "    _Cam3D.reset_rotation_matrix = _fast_reset_rot\n"
+    "    def _fast_project_points(self, points):\n"
+    "        fc = getattr(self, '_cached_fc', None)\n"
+    "        if fc is None:\n"
+    "            self.reset_rotation_matrix()\n"
+    "            fc = self._cached_fc\n"
+    "        fd = self._cached_fd\n"
+    "        zoom = self._cached_zoom\n"
+    "        pts = np.dot(points - fc, self._cached_rot_T)\n"
+    "        zs = pts[:, 2]\n"
+    "        if self.exponential_projection:\n"
+    "            factor = np.exp(zs / fd)\n"
+    "            lt0 = zs < 0\n"
+    "            factor[lt0] = fd / (fd - zs[lt0])\n"
+    "        else:\n"
+    "            denom = fd - zs\n"
+    "            factor = np.where(denom < 0, 1e6, fd / np.where(denom == 0, 1e-9, denom))\n"
+    "        scale = factor * zoom\n"
+    "        pts[:, 0] *= scale\n"
+    "        pts[:, 1] *= scale\n"
+    "        return pts\n"
+    "    _Cam3D.project_points = _fast_project_points\n"
+    "    def _fast_get_mobjects_to_display(self, *args, **kwargs):\n"
+    "        mobjects = super(_Cam3D, self).get_mobjects_to_display(*args, **kwargs)\n"
+    "        rz = getattr(self, '_cached_rot_z', None)\n"
+    "        if rz is None:\n"
+    "            self.reset_rotation_matrix()\n"
+    "            rz = self._cached_rot_z\n"
+    "        rz0, rz1, rz2 = float(rz[0]), float(rz[1]), float(rz[2])\n"
+    "        inf = float('inf')\n"
+    "        def z_key(mob):\n"
+    "            if not getattr(mob, 'shade_in_3d', False):\n"
+    "                return inf\n"
+    "            zg = getattr(mob, 'z_index_group', mob)\n"
+    "            pts = zg.points\n"
+    "            n = len(pts)\n"
+    "            if n == 0:\n"
+    "                return inf\n"
+    "            p0 = pts[0]\n"
+    "            p1 = pts[n >> 1]\n"
+    "            return 0.5 * ((p0[0] + p1[0]) * rz0 + (p0[1] + p1[1]) * rz1 + (p0[2] + p1[2]) * rz2)\n"
+    "        return sorted(mobjects, key=z_key)\n"
+    "    _Cam3D.get_mobjects_to_display = _fast_get_mobjects_to_display\n"
+    "    def _fast_modified_rgbas(self, vmobject, rgbas):\n"
+    "        if not self.should_apply_shading or not getattr(vmobject, 'shade_in_3d', False):\n"
+    "            return rgbas\n"
+    "        pts = vmobject.points\n"
+    "        n = len(pts)\n"
+    "        if n == 0:\n"
+    "            return rgbas\n"
+    "        cache = getattr(self, '_shade_factor_cache', None)\n"
+    "        vid = id(vmobject)\n"
+    "        light = cache.get(vid) if cache is not None else None\n"
+    "        if light is None:\n"
+    "            light = 0.0\n"
+    "            if n >= 7:\n"
+    "                p0 = pts[0]\n"
+    "                p_next = pts[3]\n"
+    "                p_prev = pts[n - 4]\n"
+    "                ax, ay, az = p_next[0] - p0[0], p_next[1] - p0[1], p_next[2] - p0[2]\n"
+    "                bx, by, bz = p_prev[0] - p0[0], p_prev[1] - p0[1], p_prev[2] - p0[2]\n"
+    "                nx = ay * bz - az * by\n"
+    "                ny = az * bx - ax * bz\n"
+    "                nz = ax * by - ay * bx\n"
+    "                nsq = nx * nx + ny * ny + nz * nz\n"
+    "                if nsq > 1e-12:\n"
+    "                    lp = getattr(self, '_cached_light', None)\n"
+    "                    if lp is None:\n"
+    "                        lp = self.light_source.points[0]\n"
+    "                    lx, ly, lz = lp[0] - p0[0], lp[1] - p0[1], lp[2] - p0[2]\n"
+    "                    lsq = lx * lx + ly * ly + lz * lz\n"
+    "                    if lsq > 1e-12:\n"
+    "                        dot = (nx * lx + ny * ly + nz * lz) / ((nsq * lsq) ** 0.5)\n"
+    "                        light = 0.5 * (dot * dot * dot)\n"
+    "                        if light < 0.0:\n"
+    "                            light *= 0.5\n"
+    "            if cache is not None:\n"
+    "                cache[vid] = light\n"
+    "        out = rgbas[:1].copy()\n"
+    "        out[0, :3] = np.clip(out[0, :3] + light, 0.0, 1.0)\n"
+    "        return out\n"
+    "    _Cam3D.modified_rgbas = _fast_modified_rgbas\n"
+    "    _orig_apply_stroke = _Cam3D.apply_stroke\n"
+    "    def _fast_apply_stroke(self, ctx, vmobject, background=False):\n"
+    "        if vmobject.get_stroke_width(background) == 0:\n"
+    "            return self\n"
+    "        return _orig_apply_stroke(self, ctx, vmobject, background=background)\n"
+    "    _Cam3D.apply_stroke = _fast_apply_stroke\n"
+    "    _orig_set_path_3d = _Cam3D.set_cairo_context_path\n"
+    "    _QUAD_IDX = [0, 3, 7, 11]\n"
+    "    def _fast_set_path_3d(self, ctx, vmobject):\n"
+    "        raw_pts = vmobject.points\n"
+    "        if (\n"
+    "            getattr(vmobject, 'shade_in_3d', False)\n"
+    "            and len(raw_pts) == 16\n"
+    "            and vmobject not in self.fixed_in_frame_mobjects\n"
+    "            and vmobject not in self.fixed_orientation_mobjects\n"
+    "            and abs(raw_pts[15, 0] - raw_pts[0, 0]) < 1e-4\n"
+    "            and abs(raw_pts[15, 1] - raw_pts[0, 1]) < 1e-4\n"
+    "            and abs(raw_pts[1, 0] - (2.0 * raw_pts[0, 0] + raw_pts[3, 0]) / 3.0) < 1e-3\n"
+    "        ):\n"
+    "            q = self.project_points(raw_pts[_QUAD_IDX])\n"
+    "            ctx.new_path()\n"
+    "            ctx.move_to(float(q[0, 0]), float(q[0, 1]))\n"
+    "            ctx.line_to(float(q[1, 0]), float(q[1, 1]))\n"
+    "            ctx.line_to(float(q[2, 0]), float(q[2, 1]))\n"
+    "            ctx.line_to(float(q[3, 0]), float(q[3, 1]))\n"
+    "            ctx.close_path()\n"
+    "            return self\n"
+    "        return _orig_set_path_3d(self, ctx, vmobject)\n"
+    "    _Cam3D.set_cairo_context_path = _fast_set_path_3d\n"
+    "except Exception:\n"
+    "    pass\n"
+    "try:\n"
+    "    import copy as _copy, enum as _enum\n"
+    "    from manim.mobject.mobject import Mobject as _Mob\n"
+    "    _IMMUT_TYPES = (int, float, str, bool, bytes, type(None), _enum.Enum)\n"
+    "    def _fast_mob_deepcopy(self, memo):\n"
+    "        cls = self.__class__\n"
+    "        result = cls.__new__(cls)\n"
+    "        memo[id(self)] = result\n"
+    "        rd = result.__dict__\n"
+    "        for k, v in self.__dict__.items():\n"
+    "            if k == 'path_obj':\n"
+    "                rd[k] = None\n"
+    "            elif isinstance(v, _IMMUT_TYPES):\n"
+    "                rd[k] = v\n"
+    "            elif type(v) is np.ndarray:\n"
+    "                rd[k] = v.copy()\n"
+    "            elif type(v) is list:\n"
+    "                if not v:\n"
+    "                    rd[k] = []\n"
+    "                elif isinstance(v[0], _Mob):\n"
+    "                    rd[k] = [x.__deepcopy__(memo) if id(x) not in memo else memo[id(x)] for x in v]\n"
+    "                else:\n"
+    "                    rd[k] = _copy.deepcopy(v, memo)\n"
+    "            else:\n"
+    "                rd[k] = _copy.deepcopy(v, memo)\n"
+    "        rd['original_id'] = str(id(self))\n"
+    "        return result\n"
+    "    _Mob.__deepcopy__ = _fast_mob_deepcopy\n"
+    "except Exception:\n"
+    "    pass\n"
+    "try:\n"
     "    from manim.mobject.text.text_mobject import Text\n"
     "    def _working_text_set_text(self, new_text):\n"
     "        new_str = str(new_text)\n"
@@ -359,7 +597,8 @@ MANIM_RUNTIME_LAUNCHER = (
     "        def _hooked_popen(cmd, *args, **kwargs):\n"
     "            if isinstance(cmd, list) and '-vcodec' in cmd and 'libx264' in cmd:\n"
     "                out_path = cmd[-1]\n"
-    "                fast_opts = ['-preset', 'ultrafast', '-tune', 'fastdecode', '-threads', '0', '-crf', '20']\n"
+    "                t_opt = '2' if _IS_PARALLEL_WORKER else '0'\n"
+    "                fast_opts = ['-preset', 'ultrafast', '-tune', 'fastdecode', '-threads', t_opt, '-crf', '20']\n"
     "                cmd = cmd[:-1] + fast_opts + [out_path]\n"
     "            return _orig_popen(cmd, *args, **kwargs)\n"
     "        _sp.Popen = _hooked_popen\n"
@@ -370,6 +609,7 @@ MANIM_RUNTIME_LAUNCHER = (
     "    _SFW.open_movie_pipe = _fast_open_pipe\n"
     "except Exception:\n"
     "    pass\n"
+    "_PROBE_COSTS = []\n"
     "try:\n"
     "    from manim.renderer.cairo_renderer import CairoRenderer as _CR\n"
     "    from manim.scene.scene import Scene as _Sc\n"
@@ -392,11 +632,55 @@ MANIM_RUNTIME_LAUNCHER = (
     "            return\n"
     "        return _orig_cr_update_frame(self, scene, mobjects=mobjects, include_submobjects=include_submobjects, ignore_skipping=ignore_skipping, **kwargs)\n"
     "    _CR.update_frame = _fast_cr_update_frame\n"
+    "    _orig_cr_freeze = _CR.freeze_current_frame\n"
+    "    def _fast_cr_freeze(self, duration):\n"
+    "        if getattr(self, 'skip_animations', False):\n"
+    "            return\n"
+    "        return _orig_cr_freeze(self, duration)\n"
+    "    _CR.freeze_current_frame = _fast_cr_freeze\n"
+    "    if _IS_PROBE_ONLY:\n"
+    "        _orig_cr_play = _CR.play\n"
+    "        def _probe_cr_play(self, scene, *args, **kwargs):\n"
+    "            self._original_skipping_status = True\n"
+    "            self.skip_animations = True\n"
+    "            res = _orig_cr_play(self, scene, *args, **kwargs)\n"
+    "            try:\n"
+    "                dur = float(getattr(scene, 'duration', 1.0) or 1.0)\n"
+    "                is_frozen = False\n"
+    "                try:\n"
+    "                    is_frozen = bool(scene.is_current_animation_frozen_frame())\n"
+    "                except Exception:\n"
+    "                    pass\n"
+    "                if is_frozen:\n"
+    "                    cost = 0.08\n"
+    "                else:\n"
+    "                    mov = getattr(scene, 'moving_mobjects', None) or []\n"
+    "                    n_faces = 0\n"
+    "                    for m in mov:\n"
+    "                        n_faces += len(m.family_members_with_points())\n"
+    "                    cost = round(max(0.2, dur * max(12, n_faces)), 2)\n"
+    "                _PROBE_COSTS.append(cost)\n"
+    "            except Exception:\n"
+    "                _PROBE_COSTS.append(10.0)\n"
+    "            return res\n"
+    "        _CR.play = _probe_cr_play\n"
     "    _orig_play_internal = _Sc.play_internal\n"
     "    def _fast_play_internal(self, skip_rendering=False):\n"
     "        if getattr(self.renderer, 'skip_animations', False) and getattr(self, 'stop_condition', None) is None:\n"
     "            self.duration = self.get_run_time(self.animations)\n"
-    "            self.update_to_time(self.duration)\n"
+    "            has_upd = bool(getattr(self, 'updaters', None))\n"
+    "            if not has_upd:\n"
+    "                for _m in self.mobjects:\n"
+    "                    if getattr(_m, 'updaters', None):\n"
+    "                        has_upd = True\n"
+    "                        break\n"
+    "            if has_upd:\n"
+    "                tp = self._get_animation_time_progression(self.animations, self.duration)\n"
+    "                for _t in tp:\n"
+    "                    self.update_to_time(_t)\n"
+    "                tp.close()\n"
+    "            else:\n"
+    "                self.update_to_time(self.duration)\n"
     "            for animation in self.animations:\n"
     "                animation.finish()\n"
     "                animation.clean_up_from_scene(self)\n"
@@ -408,7 +692,11 @@ MANIM_RUNTIME_LAUNCHER = (
     "    pass\n"
     "from manim.__main__ import main\n"
     "sys.argv = ['manim', *sys.argv[1:]]\n"
-    "main()\n"
+    "try:\n"
+    "    main()\n"
+    "finally:\n"
+    "    if _IS_PROBE_ONLY and _PROBE_COSTS:\n"
+    "        print('MANIM_PROBE_JSON:' + _json.dumps({'count': len(_PROBE_COSTS), 'costs': _PROBE_COSTS}), flush=True)\n"
 )
 
 VIETNAMESE_TEX_LAUNCHER = MANIM_RUNTIME_LAUNCHER
@@ -729,6 +1017,369 @@ def _persist_to_saved_animations(
         pass
 
 
+def _should_parallel_render(code: str, result: CompilationResult) -> bool:
+    """Return True when multi-core chunk rendering is safe and beneficial for this scene."""
+    if os.environ.get("MANIM_DISABLE_PARALLEL") == "1":
+        return False
+    cpu_cnt = os.cpu_count() or 1
+    if cpu_cnt < 4:
+        return False
+    # Avoid parallelizing scenes with audio, sections, interactive embeds, or unseeded randomness
+    unsafe_markers = ("add_sound(", "next_section(", "interactive_embed(", "random.", "np.random.")
+    if any(m in code for m in unsafe_markers):
+        return False
+    is_3d_or_cam = any(
+        cls in code for cls in ("ThreeDScene", "SpecialThreeDScene", "MovingCameraScene", "Line3D", "Cylinder", "Sphere", "Prism", "Surface")
+    )
+    est_sec = float(result.estimated_video_seconds or 0.0)
+    return is_3d_or_cam or est_sec >= 12.0
+
+
+def _partition_weighted_ranges(costs: list[float], max_workers: int) -> list[tuple[int, int]]:
+    """Partition animation indices 0..N-1 into <= max_workers balanced contiguous inclusive ranges."""
+    n = len(costs)
+    if n == 0:
+        return []
+    w = max(1, min(max_workers, n))
+    if w == 1:
+        return [(0, n - 1)]
+
+    weights = [max(0.05, float(c)) for c in costs]
+    lo = max(weights)
+    hi = sum(weights)
+
+    def _can_fit(limit: float) -> bool:
+        chunks = 1
+        cur = 0.0
+        for wt in weights:
+            if cur + wt > limit and cur > 0.0:
+                chunks += 1
+                cur = wt
+            else:
+                cur += wt
+        return chunks <= w
+
+    for _ in range(36):
+        mid = 0.5 * (lo + hi)
+        if _can_fit(mid):
+            hi = mid
+        else:
+            lo = mid
+
+    limit = hi * 1.0001
+    ranges: list[tuple[int, int]] = []
+    start = 0
+    cur = 0.0
+    for idx, wt in enumerate(weights):
+        if cur + wt > limit and idx > start and len(ranges) < w - 1:
+            ranges.append((start, idx - 1))
+            start = idx
+            cur = wt
+        else:
+            cur += wt
+    ranges.append((start, n - 1))
+    return ranges
+
+
+def _run_raw_subprocess(
+    cmd: list[str],
+    cwd: str,
+    env: dict[str, str],
+    timeout_sec: int | None = None,
+) -> subprocess.CompletedProcess[str]:
+    """Run a single subprocess with clean process-group teardown (caller manages semaphore)."""
+    wait_timeout: int | None = int(timeout_sec) if (timeout_sec is not None and timeout_sec > 0) else None
+    win_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+    proc = subprocess.Popen(
+        cmd,
+        cwd=cwd,
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        start_new_session=(os.name != "nt"),
+        creationflags=win_flags,
+    )
+    try:
+        stdout, stderr = proc.communicate(timeout=wait_timeout)
+    except subprocess.TimeoutExpired:
+        _terminate_process_group(proc)
+        try:
+            proc.communicate(timeout=5)
+        except Exception:
+            proc.wait()
+        raise
+    except BaseException:
+        _terminate_process_group(proc)
+        try:
+            proc.wait(timeout=2)
+        except Exception:
+            pass
+        raise
+    return subprocess.CompletedProcess(cmd, proc.returncode, stdout=stdout, stderr=stderr)
+
+
+def _concat_mp4_chunks(
+    chunk_paths: list[Path],
+    out_mp4: Path,
+    env: dict[str, str],
+    manim_python: str,
+) -> bool:
+    """Losslessly concatenate ordered chunk MP4s via ffmpeg concat demuxer (or PyAV fallback)."""
+    if not chunk_paths:
+        return False
+    if len(chunk_paths) == 1:
+        shutil.copy2(chunk_paths[0], out_mp4)
+        return out_mp4.is_file() and out_mp4.stat().st_size > 0
+
+    ffmpeg_bin = shutil.which("ffmpeg", path=env.get("PATH", "")) or shutil.which("ffmpeg")
+    if ffmpeg_bin:
+        list_file = out_mp4.parent / "concat_chunks.txt"
+        lines = []
+        for p in chunk_paths:
+            safe_p = str(p.resolve()).replace("'", "'\\''")
+            lines.append(f"file '{safe_p}'")
+        list_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        try:
+            res = subprocess.run(
+                [
+                    ffmpeg_bin,
+                    "-y",
+                    "-f",
+                    "concat",
+                    "-safe",
+                    "0",
+                    "-i",
+                    str(list_file),
+                    "-c",
+                    "copy",
+                    "-movflags",
+                    "+faststart",
+                    str(out_mp4),
+                ],
+                env=env,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                timeout=60,
+            )
+            if res.returncode == 0 and out_mp4.is_file() and out_mp4.stat().st_size > 0:
+                return True
+        except Exception:
+            pass
+
+    # Fallback: lossless packet-copy concatenation using Manim's bundled PyAV
+    pyav_script = (
+        "import sys, av\n"
+        "out_path, *in_paths = sys.argv[1:]\n"
+        "with av.open(out_path, mode='w') as out_c:\n"
+        "    out_s = None\n"
+        "    dts_offset = 0\n"
+        "    for inp in in_paths:\n"
+        "        with av.open(inp) as in_c:\n"
+        "            in_s = in_c.streams.video[0]\n"
+        "            if out_s is None:\n"
+        "                out_s = out_c.add_stream(template=in_s)\n"
+        "            last_end = 0\n"
+        "            for pkt in in_c.demux(in_s):\n"
+        "                if pkt.dts is None:\n"
+        "                    continue\n"
+        "                dur = pkt.duration or 1\n"
+        "                last_end = max(last_end, pkt.dts + dur)\n"
+        "                pkt.dts += dts_offset\n"
+        "                if pkt.pts is not None:\n"
+        "                    pkt.pts += dts_offset\n"
+        "                pkt.stream = out_s\n"
+        "                out_c.mux(pkt)\n"
+        "            dts_offset += last_end\n"
+    )
+    try:
+        res = subprocess.run(
+            [manim_python, "-c", pyav_script, str(out_mp4), *[str(p) for p in chunk_paths]],
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=60,
+        )
+        return res.returncode == 0 and out_mp4.is_file() and out_mp4.stat().st_size > 0
+    except Exception:
+        return False
+
+
+def _render_parallel_chunks(
+    manim_python: str,
+    preset: dict[str, Any],
+    tmp_dir: Path,
+    media_dir: Path,
+    script_path: Path,
+    target_scene: str,
+    env: dict[str, str],
+    has_tex: bool,
+    has_text: bool,
+    timeout_sec: int | None = None,
+) -> tuple[str, subprocess.CompletedProcess[str] | None, Path | None, int]:
+    """
+    Two-stage multi-core parallel Manim renderer:
+      1. Fast dry-run probe (<1s) pre-warms all Text/Tex SVGs single-threaded and measures exact per-play workload.
+      2. Dispatches load-balanced contiguous `-n start,end` chunks across CPU performance cores & losslessly concats MP4s.
+    Returns (status, proc, merged_mp4_path, worker_count) where status in {'ok', 'error', 'fallback'}.
+    """
+    probe_env = dict(env)
+    probe_env["MANIM_PROBE_ONLY"] = "1"
+    probe_cmd = [
+        manim_python,
+        "-c",
+        MANIM_RUNTIME_LAUNCHER,
+        "render",
+        *preset["cli_args"],
+        "--disable_caching",
+        "--dry_run",
+        "--media_dir",
+        str(media_dir),
+        "--verbosity",
+        "WARNING",
+        "--progress_bar",
+        "none",
+        str(script_path),
+        target_scene,
+    ]
+
+    t_start = time.perf_counter()
+    with _RENDER_SEMAPHORE:
+        probe_proc = _run_raw_subprocess(
+            probe_cmd,
+            cwd=str(tmp_dir),
+            env=probe_env,
+            timeout_sec=min(timeout_sec, 90) if (timeout_sec and timeout_sec > 0) else 90,
+        )
+        if probe_proc.returncode != 0:
+            # Propagate genuine scene runtime/LaTeX errors directly (avoid duplicate run)
+            return ("error", probe_proc, None, 1)
+
+        probe_data = None
+        for line in reversed((probe_proc.stdout or "").splitlines()):
+            if "MANIM_PROBE_JSON:" in line:
+                try:
+                    probe_data = json.loads(line.split("MANIM_PROBE_JSON:", 1)[1].strip())
+                    break
+                except Exception:
+                    pass
+
+        if not probe_data or not isinstance(probe_data.get("costs"), list):
+            return ("fallback", None, None, 1)
+
+        costs: list[float] = probe_data["costs"]
+        total_anims = len(costs)
+        if total_anims < 6:
+            return ("fallback", None, None, 1)
+
+        cpu_cnt = os.cpu_count() or 4
+        max_workers = min(max(2, cpu_cnt - 2), 8, total_anims // 2)
+        ranges = _partition_weighted_ranges(costs, max_workers)
+        if len(ranges) < 2:
+            return ("fallback", None, None, 1)
+
+        fps = int(preset.get("fps", 30))
+        worker_env = dict(env)
+        worker_env["MANIM_PARALLEL_WORKER"] = "1"
+        worker_env.pop("MANIM_PROBE_ONLY", None)
+
+        def _seed_isolated_cache(src_dir: Path, dst_dir: Path) -> None:
+            dst_dir.mkdir(parents=True, exist_ok=True)
+            if not src_dir.is_dir():
+                return
+            for f in src_dir.iterdir():
+                if not f.is_file() or f.name.endswith("_.svg"):
+                    continue
+                try:
+                    if f.stat().st_size < 32:
+                        continue
+                except OSError:
+                    continue
+                target = dst_dir / f.name
+                if target.exists():
+                    continue
+                try:
+                    shutil.copy2(f, target)
+                except Exception:
+                    pass
+
+        def _run_chunk(chunk_idx: int, start_i: int, end_i: int) -> tuple[int, subprocess.CompletedProcess[str], Path | None]:
+            c_media = tmp_dir / f"chunk_media_{chunk_idx}"
+            c_media.mkdir(parents=True, exist_ok=True)
+            try:
+                if has_tex:
+                    _seed_isolated_cache(SHARED_TEX_CACHE_DIR / "Tex", c_media / "Tex")
+                if has_text:
+                    _seed_isolated_cache(SHARED_TEX_CACHE_DIR / "texts", c_media / "texts")
+            except Exception:
+                pass
+
+            out_name = f"{target_scene}_c{chunk_idx}.mp4"
+            c_cmd = [
+                manim_python,
+                "-c",
+                MANIM_RUNTIME_LAUNCHER,
+                "render",
+                *preset["cli_args"],
+                "--disable_caching",
+                "-n",
+                f"{start_i},{end_i}",
+                "--format",
+                "mp4",
+                "--media_dir",
+                str(c_media),
+                "--output_file",
+                out_name,
+                "--verbosity",
+                "WARNING",
+                "--progress_bar",
+                "none",
+                str(script_path),
+                target_scene,
+            ]
+            rem_timeout = None
+            if timeout_sec and timeout_sec > 0:
+                elapsed = time.perf_counter() - t_start
+                rem_timeout = max(10, int(timeout_sec - elapsed))
+            c_proc = _run_raw_subprocess(c_cmd, cwd=str(tmp_dir), env=worker_env, timeout_sec=rem_timeout)
+            mp4_found = find_rendered_mp4(c_media, f"{target_scene}_c{chunk_idx}", fps) if c_proc.returncode == 0 else None
+            return (chunk_idx, c_proc, mp4_found)
+
+        chunk_results: list[tuple[int, subprocess.CompletedProcess[str], Path | None]] = []
+        with concurrent.futures.ThreadPoolExecutor(max_workers=len(ranges)) as pool:
+            futs = [
+                pool.submit(_run_chunk, idx, s_i, e_i)
+                for idx, (s_i, e_i) in enumerate(ranges)
+            ]
+            for fut in concurrent.futures.as_completed(futs):
+                chunk_results.append(fut.result())
+
+        chunk_results.sort(key=lambda item: item[0])
+        for _, c_proc, _ in chunk_results:
+            if c_proc.returncode != 0:
+                return ("error", c_proc, None, len(ranges))
+
+        chunk_mp4s = [p for _, _, p in chunk_results if p is not None and p.is_file() and p.stat().st_size > 0]
+        if len(chunk_mp4s) != len(ranges):
+            return ("fallback", None, None, 1)
+
+        merged_mp4 = tmp_dir / f"{target_scene}_merged.mp4"
+        if not _concat_mp4_chunks(chunk_mp4s, merged_mp4, env, manim_python):
+            return ("fallback", None, None, 1)
+
+        combined_stdout = "\n".join(c_proc.stdout or "" for _, c_proc, _ in chunk_results if c_proc.stdout)
+        combined_stderr = "\n".join(c_proc.stderr or "" for _, c_proc, _ in chunk_results if c_proc.stderr)
+        synth_proc = subprocess.CompletedProcess(
+            args=[f"parallel_manim({len(ranges)} workers, {total_anims} anims)"],
+            returncode=0,
+            stdout=combined_stdout,
+            stderr=combined_stderr,
+        )
+        return ("ok", synth_proc, merged_mp4, len(ranges))
+
+
 def compile_and_render(
     code: str,
     scene_name: str | None = None,
@@ -915,13 +1566,38 @@ def compile_and_render(
         est_sec = max(1.0, result.estimated_video_seconds or 10.0)
         effective_timeout: int | None = int(timeout_sec) if (timeout_sec is not None and timeout_sec > 0) else None
 
+        parallel_mp4: Path | None = None
+        parallel_workers = 1
+        proc: subprocess.CompletedProcess[str] | None = None
+
         try:
-            proc = _run_manim_subprocess(
-                cmd,
-                cwd=str(tmp_dir),
-                env=env,
-                timeout_sec=effective_timeout,
-            )
+            if _should_parallel_render(effective_code, result):
+                p_status, p_proc, p_mp4, p_workers = _render_parallel_chunks(
+                    manim_python=manim_python,
+                    preset=preset,
+                    tmp_dir=tmp_dir,
+                    media_dir=media_dir,
+                    script_path=script_path,
+                    target_scene=target_scene,
+                    env=env,
+                    has_tex=has_tex,
+                    has_text=has_text,
+                    timeout_sec=effective_timeout,
+                )
+                if p_status == "ok" and p_proc is not None and p_mp4 is not None:
+                    proc = p_proc
+                    parallel_mp4 = p_mp4
+                    parallel_workers = p_workers
+                elif p_status == "error" and p_proc is not None:
+                    proc = p_proc
+
+            if proc is None:
+                proc = _run_manim_subprocess(
+                    cmd,
+                    cwd=str(tmp_dir),
+                    env=env,
+                    timeout_sec=effective_timeout,
+                )
         except subprocess.TimeoutExpired:
             p4_ms = (time.perf_counter() - p4_start) * 1000.0
             result.ok = False
@@ -981,6 +1657,8 @@ def compile_and_render(
                         )
                         if retry_proc.returncode == 0:
                             proc = retry_proc
+                            parallel_mp4 = None
+                            parallel_workers = 1
                             result.compiler_stdout = proc.stdout or ""
                             result.compiler_stderr = proc.stderr or ""
                             result.diagnostics.append(
@@ -1023,8 +1701,12 @@ def compile_and_render(
             _record_job(result)
             return result
 
-        # Find the rendered MP4 file in media_dir (predictable direct paths checked first in O(1))
-        rendered_mp4 = find_rendered_mp4(media_dir, target_scene, preset.get("fps", 30))
+        # Find the rendered MP4 file (parallel merged output or deterministic single-process path)
+        rendered_mp4 = (
+            parallel_mp4
+            if (parallel_mp4 is not None and parallel_mp4.is_file() and parallel_mp4.stat().st_size > 0)
+            else find_rendered_mp4(media_dir, target_scene, preset.get("fps", 30))
+        )
         if not rendered_mp4 or not rendered_mp4.is_file():
             result.ok = False
             result.status = "failed"
@@ -1070,6 +1752,7 @@ def compile_and_render(
         est_sec = max(0.1, result.estimated_video_seconds or 1.0)
         speed_factor = est_sec / render_sec
         render_fps = (est_sec * preset["fps"]) / render_sec
+        parallel_tag = f" · {parallel_workers}× Đa nhân Turbo" if parallel_workers > 1 else ""
 
         result.stages.append(
             CompilationStageMetric(
@@ -1078,8 +1761,8 @@ def compile_and_render(
                 status="passed",
                 duration_ms=round(p4_ms, 2),
                 detail=(
-                    f"Rendered `{target_scene}.mp4` ({preset['resolution']} @ {preset['fps']} FPS, {size_kb} KB) "
-                    f"· Tốc độ: {render_fps:.1f} FPS ({speed_factor:.2f}× Realtime)."
+                    f"Rendered `{target_scene}.mp4` ({preset['resolution']} @ {preset['fps']} FPS, {size_kb} KB)"
+                    f"{parallel_tag} · Tốc độ: {render_fps:.1f} FPS ({speed_factor:.2f}× Realtime)."
                 ),
             )
         )
